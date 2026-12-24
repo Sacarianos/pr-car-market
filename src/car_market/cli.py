@@ -1,14 +1,76 @@
 """Command line entry point."""
 
 import argparse
+import csv
+import gzip
+import sys
+import time
 from collections.abc import Sequence
+from dataclasses import asdict, fields
+from pathlib import Path
 
 from car_market import __version__
+from car_market.ad_page import Ad, AdPageError, parse_ad
+from car_market.crawl import crawl
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="car-market")
     parser.add_argument("--version", action="version", version=f"car-market {__version__}")
-    parser.parse_args(argv)
+    commands = parser.add_subparsers(dest="command")
+    parse = commands.add_parser("parse", help="print saved ad pages as CSV")
+    parse.add_argument("folder", type=Path)
+    scrape = commands.add_parser("scrape", help="save ad pages with a browser window, by ad id")
+    scrape.add_argument("--start", type=int, required=True, help="first ad id")
+    scrape.add_argument("--count", type=int, default=20, help="how many ids to try")
+    scrape.add_argument("--folder", type=Path, default=Path("data/pages"))
+    scrape.add_argument("--live", action="store_true", help="really open the site")
+    args = parser.parse_args(argv)
+    if args.command == "parse":
+        return parse_folder(args.folder)
+    if args.command == "scrape":
+        if not args.live:
+            print("nothing requested: add --live to open the site", file=sys.stderr)
+            return 1
+        return scrape_live(args.folder, args.start, args.count)
     parser.print_help()
     return 0
+
+
+def scrape_live(folder: Path, start: int, count: int) -> int:
+    from car_market.browser import open_browser  # Slow to import, and only needed here.
+
+    def log(line: str) -> None:
+        print(line, file=sys.stderr)
+
+    with open_browser() as fetch:
+        result = crawl(fetch, folder, start=start, count=count, sleep=time.sleep, log=log)
+    log(
+        f"{result.saved} saved, {result.skipped} already saved, "
+        f"{result.missed} not ads, {result.failed} failed requests"
+    )
+    if result.stopped:
+        log(f"stopped early: {result.stopped}")
+    return 1 if result.stopped else 0
+
+
+def parse_folder(folder: Path) -> int:
+    pages = sorted([*folder.glob("*.html"), *folder.glob("*.html.gz")])
+    if not pages:
+        print(f"no .html or .html.gz files in {folder}", file=sys.stderr)
+        return 1
+    writer = csv.DictWriter(sys.stdout, [field.name for field in fields(Ad)], lineterminator="\n")
+    writer.writeheader()
+    failed = 0
+    for page in pages:
+        try:
+            raw = page.read_bytes()
+            ad = parse_ad(gzip.decompress(raw) if page.suffix == ".gz" else raw)
+        except AdPageError as error:
+            failed += 1
+            print(f"{page.name}: {error}", file=sys.stderr)
+            continue
+        lists = {"phones": " ".join(ad.phones), "photo_urls": " ".join(ad.photo_urls)}
+        writer.writerow(asdict(ad) | lists)
+    print(f"{len(pages) - failed} parsed, {failed} failed", file=sys.stderr)
+    return 1 if failed else 0
