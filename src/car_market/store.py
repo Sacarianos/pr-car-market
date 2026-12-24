@@ -75,19 +75,22 @@ class PageError(ValueError):
 
 @dataclass
 class LoadResult:
-    """Ads are counted once each, however many pages they have. Failures are per page."""
+    """Ads are counted once each, however many pages they have. The rest is per page."""
 
     new: int = 0
     changed: int = 0
     unchanged: int = 0
     failures: list[str] = field(default_factory=list[str])
+    warnings: list[str] = field(default_factory=list[str])
+    warned: int = 0  # Pages with at least one warning.
+    set_aside: int = 0  # Pages in not_ads, which are never loaded.
 
 
 def load_folder(
     folder: Path, db: Path, log: Callable[[str], object] = lambda _: None
 ) -> LoadResult:
     """Load every page not loaded yet, oldest first. A crash loads nothing."""
-    result = LoadResult()
+    result = LoadResult(set_aside=sum(1 for _ in folder.rglob("not_ads/*.html.gz")))
     found: list[tuple[str, int, Path]] = []
     for path in find_pages(folder):
         try:
@@ -104,12 +107,14 @@ def load_folder(
         _check_columns(connection)
         for done, (saved_at, ad_id, path) in enumerate(sorted(found), start=1):
             try:
-                outcome = _load_page(connection, saved_at, ad_id, path)
+                outcome, warnings = _load_page(connection, saved_at, ad_id, path)
             except (PageError, AdPageError, OSError) as error:
                 result.failures.append(f"{path.relative_to(folder)}: {error}")
             else:
                 if status.get(ad_id, "unchanged") == "unchanged":
                     status[ad_id] = outcome
+                result.warned += bool(warnings)
+                result.warnings += [f"{path.relative_to(folder)}: {text}" for text in warnings]
             if done % PAGES_BETWEEN_PROGRESS_LINES == 0:
                 log(f"{done} of {len(found)} pages")
         connection.execute("COMMIT")
@@ -131,15 +136,12 @@ def find_pages(folder: Path) -> list[Path]:
     )
 
 
-def _load_page(connection: sqlite3.Connection, saved_at: str, ad_id: int, path: Path) -> str:
+def _load_page(
+    connection: sqlite3.Connection, saved_at: str, ad_id: int, path: Path
+) -> tuple[str, tuple[str, ...]]:
     key = (ad_id, saved_at)
     if connection.execute("SELECT 1 FROM pages WHERE ad_id = ? AND saved_at = ?", key).fetchone():
-        return "unchanged"
-    before = connection.execute(
-        f"SELECT last_seen, price, {', '.join(AD_COLUMNS)} FROM ads WHERE ad_id = ?", (ad_id,)
-    ).fetchone()
-    if before is not None and saved_at < before[0]:
-        raise PageError("older than what is loaded for this ad: delete the database and load again")
+        return "unchanged", ()
     try:
         html = gzip.decompress(path.read_bytes())
     except (EOFError, gzip.BadGzipFile, zlib.error) as error:
@@ -147,6 +149,12 @@ def _load_page(connection: sqlite3.Connection, saved_at: str, ad_id: int, path: 
     ad = parse_ad(html)
     if ad.ad_id != ad_id:
         raise PageError(f"holds ad {ad.ad_id} instead")
+
+    before = connection.execute(
+        f"SELECT last_seen, price, {', '.join(AD_COLUMNS)} FROM ads WHERE ad_id = ?", (ad_id,)
+    ).fetchone()
+    if before is not None and saved_at < before[0]:
+        raise PageError("older than what is loaded for this ad: delete the database and load again")
 
     values = tuple(_to_sql(getattr(ad, name)) for name in AD_COLUMNS)
     if before is None:
@@ -168,8 +176,8 @@ def _load_page(connection: sqlite3.Connection, saved_at: str, ad_id: int, path: 
         )
     connection.execute("INSERT INTO pages VALUES (?, ?)", key)
     if before is None:
-        return "new"
-    return "unchanged" if before[2:] == values else "changed"
+        return "new", ad.warnings
+    return "unchanged" if before[2:] == values else "changed", ad.warnings
 
 
 def _check_columns(connection: sqlite3.Connection) -> None:

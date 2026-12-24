@@ -13,6 +13,8 @@ CONDITION_BADGES = {
     "trans_listing_new_car_no_backg.png": "Nuevo",
 }
 
+MAX_DIGITS = 18  # What fits in a 64-bit database column.
+
 
 class AdPageError(ValueError):
     """The page is not an ad, or a field every ad has is missing."""
@@ -63,7 +65,8 @@ def parse_ad(html: bytes) -> Ad:
 
     spans = _detail_spans(year_link)
     lines = [_text(span) for span in spans]
-    condition, warnings = _condition(spans)
+    warnings: list[str] = []
+    condition = _condition(spans, warnings)
     price = _first_match(r"\$\s*(\d[\d,]*)(?:\.\d+)?(.*)", lines)
     mileage = _first_match(r"Millaje - (\d[\d,]*)$", lines)
     # This span also wraps the town.
@@ -75,22 +78,22 @@ def parse_ad(html: bytes) -> Ad:
     )
 
     return Ad(
-        ad_id=int(ids[1]),
+        ad_id=_required_int(ids[1], "ad_id"),
         title=_text(_require(soup, "span.Tahoma14blacknound > strong")),
         make_id=_query_int(query, "Marca"),
         make=make,
         model_id=_query_int(query, "Modelo"),
         model=model,
         year=_query_int(query, "FromYear"),
-        price=_int(price),
+        price=_optional_int(price, "price", warnings),
         price_note=(price[2].strip(" ,") or None) if price else None,
-        mileage=_int(mileage),
+        mileage=_optional_int(mileage, "mileage", warnings),
         transmission=transmission[1] if transmission else None,
         fuel=_fuel(year_link),
         condition=condition,
         town=town[1] if town else None,
-        vehicle_type_id=_vehicle_type(soup),
-        dealer_id=int(ids[2]),
+        vehicle_type_id=_optional_int(_vehicle_type(soup), "vehicle_type_id", warnings),
+        dealer_id=_required_int(ids[2], "dealer_id"),
         seller_name=_optional_text(soup, ".contact-card__seller span"),
         phones=tuple(
             dict.fromkeys(
@@ -98,11 +101,11 @@ def parse_ad(html: bytes) -> Ad:
                 for a in soup.select('.contact-card a[href^="tel:"]')
             )
         ),
-        inbox_id=int(inbox[1]) if inbox else None,
+        inbox_id=_optional_int(inbox, "inbox_id", warnings),
         description=_optional_text(soup, "span.comment.more"),
         photo_urls=photo_urls,
         photo_date=_photo_date(photo_urls),
-        warnings=warnings,
+        warnings=tuple(warnings),
     )
 
 
@@ -138,15 +141,28 @@ def _first_match(pattern: str, lines: list[str]) -> re.Match[str] | None:
     return next((m for line in lines if (m := re.match(pattern, line))), None)
 
 
-def _int(match: re.Match[str] | None) -> int | None:
-    return int(match[1].replace(",", "")) if match else None
+def _optional_int(match: re.Match[str] | None, name: str, warnings: list[str]) -> int | None:
+    if match is None:
+        return None
+    try:
+        return _required_int(match[1], name)
+    except AdPageError as error:
+        warnings.append(str(error))
+        return None
+
+
+def _required_int(text: str, name: str) -> int:
+    digits = text.replace(",", "")
+    if len(digits) > MAX_DIGITS:
+        raise AdPageError(f"{name} has {len(digits)} digits")
+    return int(digits)
 
 
 def _query_int(query: dict[str, list[str]], name: str) -> int:
     value = query.get(name, [""])[0]
     if not value.isdecimal():
         raise AdPageError(f"{name} is not a number: {value!r}")
-    return int(value)
+    return _required_int(value, name)
 
 
 def _fuel(year_link: Tag) -> str | None:
@@ -155,7 +171,7 @@ def _fuel(year_link: Tag) -> str | None:
     return (" ".join(str(after).split()).strip(" ,") or None) if after else None
 
 
-def _condition(spans: list[Tag]) -> tuple[str | None, tuple[str, ...]]:
+def _condition(spans: list[Tag], warnings: list[str]) -> str | None:
     """The condition, plus a warning when the badge doesn't settle it."""
     # Spans nest, so the same image can turn up twice.
     images = {id(image): image for span in spans for image in span.find_all("img")}.values()
@@ -164,18 +180,20 @@ def _condition(spans: list[Tag]) -> tuple[str | None, tuple[str, ...]]:
         for image in images
     ]
     if not names:
-        return None, ("no condition badge",)
+        warnings.append("no condition badge")
+        return None
     if len(names) > 1:
-        return None, (f"more than one condition badge: {', '.join(names)}",)
+        warnings.append(f"more than one condition badge: {', '.join(names)}")
+        return None
     if names[0] not in CONDITION_BADGES:
-        return None, (f"unknown condition badge: {names[0]}",)
-    return CONDITION_BADGES[names[0]], ()
+        warnings.append(f"unknown condition badge: {names[0]}")
+        return None
+    return CONDITION_BADGES[names[0]]
 
 
-def _vehicle_type(soup: BeautifulSoup) -> int | None:
+def _vehicle_type(soup: BeautifulSoup) -> re.Match[str] | None:
     link = soup.select_one('a[href*="UDTListCategoria.asp?TipoC="]')
-    match = re.search(r"[?&]TipoC=(\d+)(?:&|$)", str(link["href"])) if link else None
-    return int(match[1]) if match else None
+    return re.search(r"[?&]TipoC=(\d+)(?:&|$)", str(link["href"])) if link else None
 
 
 def _photo_date(photo_urls: tuple[str, ...]) -> date | None:

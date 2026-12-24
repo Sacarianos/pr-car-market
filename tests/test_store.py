@@ -153,6 +153,16 @@ def test_bad_pages_are_counted_and_named_and_the_rest_still_load(tmp_path: Path)
     }
 
 
+def test_an_absurd_number_does_not_stop_the_load(tmp_path: Path) -> None:
+    pages, db = tmp_path / "pages", tmp_path / "market.db"
+    save(pages, 10000001, DEALER)
+    save(pages, 10000002, PRIVATE.replace(b"$7,900", b"$99999999999999999999"))
+    result = load_folder(pages, db)
+    assert (result.new, result.failures) == (2, [])
+    assert result.warnings == ["10000002.html.gz: price has 20 digits"]
+    assert [row[3] for row in rows(db, SEEN)] == [31500, None]
+
+
 def test_a_failed_page_is_tried_again(tmp_path: Path) -> None:
     db = tmp_path / "market.db"
     save(tmp_path / "pages", 10000002, b"half a page")
@@ -175,10 +185,21 @@ def test_a_page_older_than_the_ad_is_refused(tmp_path: Path) -> None:
     assert dump(db) == before
 
 
-def test_pages_that_were_not_ads_are_left_out(tmp_path: Path) -> None:
+def test_an_old_bad_page_keeps_its_own_error(tmp_path: Path) -> None:
+    pages, db = tmp_path / "pages", tmp_path / "market.db"
+    save(pages / "old", 10000002, b"half a page")
+    save(pages / "new", 10000002, PRIVATE, MONDAY + DAY)
+    for _ in range(2):
+        assert load_folder(pages, db).failures == [
+            "old/10000002.html.gz: not an ad page: no AddDataLog call"
+        ]
+
+
+def test_pages_that_were_not_ads_are_left_out_and_counted(tmp_path: Path) -> None:
     save(tmp_path / "pages", 10000002, PRIVATE)
     save(tmp_path / "pages" / "not_ads", 10000003, b"gone")
-    assert counts(tmp_path / "pages", tmp_path / "market.db") == (1, 0, 0, 0)
+    result = load_folder(tmp_path / "pages", tmp_path / "market.db")
+    assert (result.new, result.failures, result.set_aside) == (1, [], 1)
 
 
 def test_a_crash_leaves_the_database_as_it_was(
@@ -232,6 +253,17 @@ def test_load_command_prints_the_counts(tmp_path: Path, capsys: pytest.CaptureFi
     printed = capsys.readouterr().err
     assert "10000003.html.gz: not an ad page" in printed
     assert "ads: 0 new, 0 changed, 1 unchanged. pages: 1 failed" in printed
+
+
+def test_load_command_shows_and_counts_warnings(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    save(tmp_path / "pages", 10000001, DEALER.replace(b"Usado_Small.png", b"mystery.png"))
+    save(tmp_path / "pages" / "not_ads", 10000003, b"gone")
+    assert main(["load", str(tmp_path / "pages"), "--db", str(tmp_path / "market.db")]) == 0
+    printed = capsys.readouterr().err
+    assert "10000001.html.gz: unknown condition badge: mystery.png" in printed
+    assert "pages: 0 failed, 1 with warnings, 1 in not_ads left out" in printed
 
 
 def test_load_command_stops_on_an_empty_folder(

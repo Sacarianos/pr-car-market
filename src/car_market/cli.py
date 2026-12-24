@@ -103,10 +103,11 @@ def load_pages(folder: Path, db: Path) -> int:
     except (StoreError, sqlite3.Error) as error:
         log(f"nothing loaded: {db}: {error}")
         return 1
-    for failure in result.failures:
-        log(failure)
+    for line in [*result.warnings, *result.failures]:
+        log(line)
     log(
         f"ads: {result.new} new, {result.changed} changed, {result.unchanged} unchanged. "
-        f"pages: {len(result.failures)} failed"
+        f"pages: {len(result.failures)} failed, {result.warned} with warnings, "
+        f"{result.set_aside} in not_ads left out"
     )
     return 1 if result.failures else 0

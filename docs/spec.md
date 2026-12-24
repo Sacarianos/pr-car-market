@@ -95,7 +95,8 @@ The page has no posting date and no VIN. Trim, color, and engine appear only in 
    seen, last seen), `price_history` (a row when the price changes), and `pages` (what is already
    loaded). Dates come from the save time inside each compressed page, so first seen is the day we
    saved the ad, not the day it was posted. The file can always be rebuilt from the saved pages:
-   after a parser change, delete it and load again. `runs` comes with the daily run.
+   after a parser change, delete it and load again. Pages in `not_ads/` are counted but never
+   loaded. `runs` comes with the daily run.
 5. **Report.** After each run print found, new, changed, gone, and failed.
 
 **Crawl rules:** one request at a time, 2 seconds apart, in a visible browser window that keeps
