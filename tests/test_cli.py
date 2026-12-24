@@ -49,6 +49,23 @@ def test_parse_succeeds_when_every_page_parses(
     assert "1 parsed, 0 failed" in capsys.readouterr().err
 
 
+def test_parse_shows_and_counts_warnings(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    page = (FIXTURES / "ad_dealer.html").read_bytes()
+    (tmp_path / "odd.html").write_bytes(page.replace(b"Usado_Small.png", b"mystery.png"))
+    shutil.copy(FIXTURES / "ad_new.html", tmp_path)
+    assert main(["parse", str(tmp_path)]) == 0
+    captured = capsys.readouterr()
+    rows = list(csv.DictReader(io.StringIO(captured.out)))
+    assert [(row["condition"], row["warnings"]) for row in rows] == [
+        ("Nuevo", ""),
+        ("", "unknown condition badge: mystery.png"),
+    ]
+    assert "odd.html: ad 10000001: unknown condition badge: mystery.png" in captured.err
+    assert "2 parsed, 0 failed, 1 with warnings" in captured.err
+
+
 def test_parse_fails_on_a_folder_with_no_pages(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

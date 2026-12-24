@@ -53,11 +53,11 @@ says nothing about commercial use and sets no crawl delay.
 | `title` | text | `span.Tahoma14blacknound > strong` |
 | `make_id`, `model_id`, `year` | int | query of `a[href*="UDTListMarcaModeloY.asp"]` |
 | `make`, `model` | text | `a[href*="UDTransListingADV.asp?Modelo="]`, `RAM - 1500` |
-| `price`, `price_label` | int or null, text or null | `$43,992 , Liquidación`, after the year |
+| `price`, `price_note` | int or null, text or null | `$43,992 , Liquidación`, after the year. The note is free text the seller types. |
 | `mileage` | int or null | `Millaje - 64237` |
 | `transmission` | text or null | `Transmision Automatica` or `Standard` |
 | `fuel` | text or null | between year and price, `Hibrido`. Not confirmed on a saved page. |
-| `condition` | text or null | name of the badge image, `Usado` |
+| `condition` | text or null | file name of the badge image beside the price: `Usado_Small.png` is `Usado`, `trans_listing_new_car_no_backg.png` is `Nuevo`. Anything else is null with a warning. |
 | `town` | text or null | `Pueblo: Camuy` |
 | `vehicle_type_id` | int or null | `TipoC` in `a[href*="UDTListCategoria.asp"]`; 1 auto, 12 pickup, 13 SUV, 15 van |
 | `seller_name` | text or null | `.contact-card__seller span` |

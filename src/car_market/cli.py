@@ -62,6 +62,7 @@ def parse_folder(folder: Path) -> int:
     writer = csv.DictWriter(sys.stdout, [field.name for field in fields(Ad)], lineterminator="\n")
     writer.writeheader()
     failed = 0
+    warned = 0
     for page in pages:
         try:
             raw = page.read_bytes()
@@ -70,7 +71,14 @@ def parse_folder(folder: Path) -> int:
             failed += 1
             print(f"{page.name}: {error}", file=sys.stderr)
             continue
-        lists = {"phones": " ".join(ad.phones), "photo_urls": " ".join(ad.photo_urls)}
+        warned += bool(ad.warnings)
+        for warning in ad.warnings:
+            print(f"{page.name}: ad {ad.ad_id}: {warning}", file=sys.stderr)
+        lists = {
+            "phones": " ".join(ad.phones),
+            "photo_urls": " ".join(ad.photo_urls),
+            "warnings": "; ".join(ad.warnings),
+        }
         writer.writerow(asdict(ad) | lists)
-    print(f"{len(pages) - failed} parsed, {failed} failed", file=sys.stderr)
+    print(f"{len(pages) - failed} parsed, {failed} failed, {warned} with warnings", file=sys.stderr)
     return 1 if failed else 0
