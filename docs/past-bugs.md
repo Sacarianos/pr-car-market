@@ -18,7 +18,8 @@ These cost real time in an earlier data pipeline and apply here too.
 ## This project
 
 - A page could send the browser elsewhere, which skipped the delay and turned a 403 into retries.
-  Allow only the request the code asked for, and test crawl rules in a real browser. PR #16.
+  Allow only the request the code asked for, never a redirect, and test it in a real browser.
+  PR #16.
 - The page timeout covered the headers and not the body, so a stalled page hung the run. Put the
   whole download under the deadline. PR #16.
 - One malformed optional value crashed the run and lost the page. Make it null, and save the raw

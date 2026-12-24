@@ -80,6 +80,8 @@ def test_dollar_amount_in_the_title_is_not_the_price() -> None:
         (b"Millaje - 81000", b"Millaje - ,", "mileage"),
         (b"/T/2026/12/4/", b"/T/2026/0/0/", "photo_date"),
         (b"TipoC=1", b"TipoC=", "vehicle_type_id"),
+        (b"TipoC=1", b"TipoC=1x", "vehicle_type_id"),
+        (b'name="Usado" ', b"", "condition"),
     ],
 )
 def test_a_malformed_optional_value_is_null(good: bytes, bad: bytes, field: str) -> None:

@@ -60,7 +60,6 @@ def parse_ad(html: bytes) -> Ad:
     # This span also wraps the town.
     transmission = _first_match(r"(?:Transmision )?(Automatica|Standard)\b", lines)
     town = _first_match(r"Pueblo: (.+)", lines)
-    condition = soup.select_one("img#Usado, img[itemprop=image][name]")
     inbox = re.search(r"openInboxModal\(\s*\d+\s*,.*?,\s*(\d+)\s*,\s*\d+\s*\)", source)
     photo_urls = tuple(
         dict.fromkeys(str(a["href"]) for a in soup.select('a#Trans[href], a[data-zoom-id="Trans"]'))
@@ -79,7 +78,7 @@ def parse_ad(html: bytes) -> Ad:
         mileage=_int(mileage),
         transmission=transmission[1] if transmission else None,
         fuel=_fuel(year_link),
-        condition=str(condition["name"]) if condition else None,
+        condition=_condition(soup),
         town=town[1] if town else None,
         vehicle_type_id=_vehicle_type(soup),
         dealer_id=int(ids[2]),
@@ -146,9 +145,14 @@ def _fuel(year_link: Tag) -> str | None:
     return (" ".join(str(after).split()).strip(" ,") or None) if after else None
 
 
+def _condition(soup: BeautifulSoup) -> str | None:
+    badge = soup.select_one("img#Usado[name], img[itemprop=image][name]")
+    return (str(badge["name"]) or None) if badge else None
+
+
 def _vehicle_type(soup: BeautifulSoup) -> int | None:
     link = soup.select_one('a[href*="UDTListCategoria.asp?TipoC="]')
-    match = re.search(r"TipoC=(\d+)", str(link["href"])) if link else None
+    match = re.search(r"[?&]TipoC=(\d+)(?:&|$)", str(link["href"])) if link else None
     return int(match[1]) if match else None
 
 

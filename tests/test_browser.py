@@ -15,6 +15,9 @@ from car_market.crawl import Page, crawl
 
 pytestmark = [pytest.mark.enable_socket, pytest.mark.allow_hosts(["127.0.0.1"])]
 
+# pytest-socket can't see into Chromium, so Chromium itself is told to find no other host.
+ONLY_THIS_COMPUTER = ["--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1"]
+
 SNEAKY = b"""<html><body><p>Hola</p><img src="/photo.jpg"><iframe src="/frame"></iframe>
 <script>fetch("/fetch"); location.href = "/script";</script></body></html>"""
 REFRESH = b'<html><head><meta http-equiv="refresh" content="0;url=/refresh"></head>Hola</html>'
@@ -40,11 +43,16 @@ class Handler(BaseHTTPRequestHandler):
         site = cast(Site, self.server)
         site.asked.append(self.path)
         body = REFRESH if self.path.startswith("/meta") else SNEAKY
+        if self.path.startswith("/redirect"):
+            self.send_response(302)
+            self.send_header("Location", "/landed")
+            self.end_headers()
+            return
         self.send_response(403 if "403" in self.path else 200)
         self.send_header("Content-Type", "text/html")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        if self.path.startswith("/stall"):
+        if "stall" in self.path:
             self.wfile.write(body[:20])
             self.wfile.flush()
             site.done.wait(10)
@@ -64,7 +72,7 @@ def site() -> Iterator[Site]:
 
 @pytest.mark.parametrize(("path", "body"), [("/ad", SNEAKY), ("/meta", REFRESH)])
 def test_a_page_costs_one_request(site: Site, path: str, body: bytes) -> None:
-    with open_browser(headless=True) as fetch:
+    with open_browser(headless=True, args=ONLY_THIS_COMPUTER) as fetch:
         assert fetch(site.url(path)) == Page(200, body)
         time.sleep(0.5)
         assert fetch(site.url(f"{path}2")) == Page(200, body)
@@ -76,7 +84,7 @@ def test_a_403_that_tries_to_navigate_still_stops_the_run(
     site: Site, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str
 ) -> None:
     monkeypatch.setattr("car_market.crawl.AD_URL", site.url(path))
-    with open_browser(headless=True) as fetch:
+    with open_browser(headless=True, args=ONLY_THIS_COMPUTER) as fetch:
         result = crawl(fetch, tmp_path, start=1, count=5, sleep=lambda _: None)
     assert result.stopped == "the site answered 403 at ad 1"
     assert site.asked == [f"{path}1"]
@@ -87,7 +95,35 @@ def test_a_page_that_stalls_halfway_is_a_timeout(
 ) -> None:
     monkeypatch.setattr(browser, "TIMEOUT_MS", 1000)
     threading.Timer(5, site.done.set).start()  # Ends the test even if the timeout is broken.
-    with open_browser(headless=True) as fetch:
+    with open_browser(headless=True, args=ONLY_THIS_COMPUTER) as fetch:
         started = time.monotonic()
         assert fetch(site.url("/stall")) is None
         assert time.monotonic() - started < 4
+
+
+def test_a_403_that_stalls_halfway_still_stops_the_run(
+    site: Site, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(browser, "TIMEOUT_MS", 1000)
+    monkeypatch.setattr("car_market.crawl.AD_URL", site.url("/stall403?id="))
+    with open_browser(headless=True, args=ONLY_THIS_COMPUTER) as fetch:
+        result = crawl(fetch, tmp_path, start=1, count=5, sleep=lambda _: None)
+    assert result.stopped == "the site answered 403 at ad 1"
+    assert site.asked == ["/stall403?id=1"]
+
+
+def test_a_redirect_is_a_miss_and_is_not_followed(
+    site: Site, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("car_market.crawl.AD_URL", site.url("/redirect?id="))
+    with open_browser(headless=True, args=ONLY_THIS_COMPUTER) as fetch:
+        result = crawl(fetch, tmp_path, start=1, count=2, sleep=lambda _: None)
+    assert (result.missed, result.failed, result.stopped) == (2, 0, None)
+    assert site.asked == ["/redirect?id=1", "/redirect?id=2"]
+
+
+def test_these_tests_cannot_reach_another_host(site: Site) -> None:
+    with open_browser(headless=True, args=ONLY_THIS_COMPUTER) as fetch:
+        assert fetch(f"http://127.0.0.1.nip.io:{site.server_port}/ad") is None
+        assert fetch(site.url("/ad")) == Page(200, SNEAKY)
+    assert site.asked == ["/ad"]

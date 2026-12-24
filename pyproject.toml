@@ -38,5 +38,6 @@ venv = ".venv"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# Tests never touch the network. Parsers are tested against saved pages.
+# Tests never leave this computer. Browser tests use a local server, and block other hosts in
+# Chromium itself, because pytest-socket only sees Python.
 addopts = "--disable-socket --allow-unix-socket"

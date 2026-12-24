@@ -12,6 +12,7 @@ SECONDS_BETWEEN_REQUESTS = 2
 FIRST_BACKOFF_SECONDS = 10
 MAX_FAILURES_IN_A_ROW = 5
 MAX_MISSES_IN_A_ROW = 100
+REDIRECTS = {301, 302, 303, 307, 308}  # Counted as misses and never followed.
 
 
 @dataclass(frozen=True)
@@ -67,7 +68,7 @@ def crawl(
                 return result
             wait = FIRST_BACKOFF_SECONDS * 2 ** (failures - 1)
 
-        if page.status not in {200, 404, 410}:
+        if page.status not in {200, 404, 410} | REDIRECTS:
             result.stopped = f"the site answered {page.status} at ad {ad_id}"
             return result
 

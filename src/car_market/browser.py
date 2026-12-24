@@ -1,23 +1,35 @@
 """Load pages in a normal, visible browser window. Nothing about it is disguised."""
 
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager, suppress
+from typing import Any, Protocol, cast
 
 from playwright.sync_api import Error, Route, sync_playwright
+from playwright.sync_api import Page as Tab
 
-from car_market.crawl import Page
+from car_market.crawl import REDIRECTS, Page
 
 TIMEOUT_MS = 30_000
 
 
+class Chromium(Protocol):
+    """The two calls used here. Playwright's own types leave their contents unknown."""
+
+    def send(self, method: str, params: dict[str, Any]) -> object: ...
+    def on(self, event: str, f: Callable[[dict[str, Any]], None]) -> None: ...
+
+
 @contextmanager
-def open_browser(*, headless: bool = False) -> Generator[Callable[[str], Page | None]]:
+def open_browser(
+    *, headless: bool = False, args: Sequence[str] = ()
+) -> Generator[Callable[[str], Page | None]]:
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=headless)
+        browser = playwright.chromium.launch(headless=headless, args=args)
         try:
             context = browser.new_context(service_workers="block", java_script_enabled=False)
             tab = context.new_page()
             asked = False
+            status: int | None = None
 
             def only_the_page(route: Route) -> None:
                 """Let through the one page `fetch` asked for: no photos, and nothing the page
@@ -31,11 +43,27 @@ def open_browser(*, headless: bool = False) -> Generator[Callable[[str], Page | 
                 else:
                     route.abort("aborted")
 
+            def on_headers(event: dict[str, Any]) -> None:
+                """Note the status before the body arrives, and never follow a redirect.
+                Playwright doesn't show redirects to `only_the_page`, so this asks Chromium."""
+                nonlocal status
+                status = event.get("responseStatusCode")
+                request = {"requestId": event["requestId"]}
+                with suppress(Error):  # The page can be gone already, after a timeout.
+                    if status in REDIRECTS:
+                        chromium.send("Fetch.failRequest", request | {"errorReason": "Aborted"})
+                    else:
+                        chromium.send("Fetch.continueRequest", request)
+
             tab.route("**/*", only_the_page)
+            chromium = cast(Chromium, context.new_cdp_session(tab))
+            chromium.on("Fetch.requestPaused", on_headers)
+            documents = {"resourceType": "Document", "requestStage": "Response"}
+            chromium.send("Fetch.enable", {"patterns": [documents]})
 
             def fetch(url: str) -> Page | None:
-                nonlocal asked
-                asked = True
+                nonlocal asked, status
+                asked, status = True, None
                 try:
                     # Waiting for the whole document puts the body under the timeout too.
                     response = tab.goto(url, wait_until="domcontentloaded", timeout=TIMEOUT_MS)
@@ -43,13 +71,23 @@ def open_browser(*, headless: bool = False) -> Generator[Callable[[str], Page | 
                 except Error:
                     if tab.is_closed():
                         raise  # The window was closed. Stop instead of retrying.
-                    return None
-                # Leave the page, or a refresh it still has pending can fail the next load. We
-                # already have the answer, so a problem here must not turn a 403 into a retry.
-                with suppress(Error):
-                    tab.goto("about:blank")
+                    # Half a 200 is a timeout. Any other status is an answer without its body.
+                    page = Page(status, b"") if status is not None and status != 200 else None
+                _leave(tab)
                 return page
 
             yield fetch
         finally:
             browser.close()
+
+
+def _leave(tab: Tab) -> None:
+    """Go to a blank page. A pending refresh, or the browser's own error page after a dropped
+    connection, would otherwise interrupt the next load. The caller already has its answer, so
+    a problem here is never raised."""
+    for _ in range(5):
+        with suppress(Error):
+            tab.goto("about:blank")
+            return
+        with suppress(Error):
+            tab.wait_for_timeout(200)
