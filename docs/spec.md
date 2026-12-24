@@ -4,7 +4,10 @@
 
 Collect every vehicle ad on clasificadosonline.com once a day, keep the history, then build a
 website that shows what the market looks like for a model and year. Phase 1 is the collector.
-The website gets its own spec after we see real data.
+A notebook looks at the data next. The website gets its own spec after we see real data.
+
+The project is personal and non-commercial. The site goes public only later, with totals and
+typical prices, never seller details or copied ads.
 
 ## Before the first live run (human)
 
@@ -19,6 +22,9 @@ The website gets its own spec after we see real data.
 
 Checked by hand on December 2, 2026. The ad page fields were confirmed on one dealer ad and one
 private ad on December 24. The search page still needs a saved page.
+
+**First live batch**, December 24, 2026: the collector loaded 20 of 20 ads in a visible browser
+window, and all 20 parsed. 11 were new cars and 9 were used.
 
 **Ad ids go up over time.** Across 41 ads, id order matched photo date order in 801 of 820 pairs.
 Ids rose by about 620 a day in December. Not every id has to be a car ad.
@@ -56,7 +62,7 @@ says nothing about commercial use and sets no crawl delay.
 | `price`, `price_note` | int or null, text or null | `$43,992 , Liquidación`, after the year. The note is free text the seller types. |
 | `mileage` | int or null | `Millaje - 64237` |
 | `transmission` | text or null | `Transmision Automatica` or `Standard` |
-| `fuel` | text or null | between year and price, `Hibrido`. Not confirmed on a saved page. |
+| `fuel` | text or null | between year and price, `Hibrido`, confirmed on a saved page. Blank on most ads. |
 | `condition` | text or null | file name of the badge image beside the price: `Usado_Small.png` is `Usado`, `trans_listing_new_car_no_backg.png` is `Nuevo`. Anything else is null with a warning. |
 | `town` | text or null | `Pueblo: Camuy` |
 | `vehicle_type_id` | int or null | `TipoC` in `a[href*="UDTListCategoria.asp"]`; 1 auto, 12 pickup, 13 SUV, 15 van |
@@ -80,10 +86,13 @@ The page has no posting date and no VIN. Trim, color, and engine appear only in 
 
 1. **Find new ads.** Count up from the highest saved id. Stop after 100 misses in a row and retry
    recent gaps the next day. The first run starts 30 days back, about 18,600 ids.
-2. **Recheck.** Open each active ad about once a week for price changes and removals. Save every
-   raw page compressed under `data/`.
-3. **Parse.** Saved page in, typed record out. No network. Keep raw values beside cleaned ones.
-4. **Store.** `ads` (first seen, last seen), `price_history`, `dealers`, `runs`.
+2. **Recheck.** Track price changes and removals through search pages if they show prices. If
+   not, open each active ad weekly, and less often as it ages. A saved search page decides which.
+   Save every raw page compressed under `data/`.
+3. **Parse.** Saved page in, typed record out. No network. Keep values as the
+   ad wrote them.
+4. **Store.** One SQLite file in `data/`: `ads` (first seen, last seen), `price_history`,
+   `dealers`, `runs`. It can always be rebuilt from the saved pages without visiting the site.
 5. **Report.** After each run print found, new, changed, gone, and failed.
 
 **Crawl rules:** one request at a time, 2 seconds apart, in a visible browser window that keeps
@@ -98,25 +107,35 @@ sold.
 **Seller contact details:** names, phones, and emails are public in the ads, so the collector may
 store them. All scraped data, saved pages included, stays local in `data/`, which Git ignores.
 
-## Issues, in order
+## Cleaning
 
-1. Ad page parser and `car-market parse`, against made-up pages in `tests/fixtures/` that copy the
-   structure of the real ones in `data/`. No real ads in Git.
-2. Tell a removed ad, an id that never existed, and a blocked request apart.
-3. Database and the snapshot logic (new, changed, gone).
-4. `car-market scrape --live`: a browser window that walks ad ids and resumes after a crash. High
-   risk: it holds the crawl rules.
-5. Find new ads daily: start from the highest saved id and retry recent gaps.
-6. Weekly rechecks.
-7. Daily schedule and a run summary.
+Every ad found is saved. These rules only decide what the analysis counts.
+
+- **Never guess a correction.** Flag a suspicious price or mileage and leave it out of the price
+  math. The original value stays as written.
+- **Count likely duplicates once:** same make, model, year, and exact mileage, plus the same phone
+  or stock number. New cars with no mileage don't match on that basis.
+- **Vehicle types:** cars, pickups, SUVs, vans, sport cars, hybrids, and electrics. The ids for
+  the last three are not known yet.
+- **Say what was left out:** show how many ads each rule removed.
+
+## Analysis
+
+- Start in a Jupyter notebook. Cleaning and price math live in tested code that a website can
+  reuse. A notebook is never committed with its results, because the repo is public.
+- Show dealer and private prices side by side. Nobody sees sale prices, so say "asking price".
+
+## Issues
+
+The work and its order are in the GitHub issues under #3. Each one lists what blocks it.
 
 ## Done when
 
-- It runs 7 days in a row without help.
+- 7 daily runs in a row finish with nothing to fix. The human starts each one.
 - 50 random ads, checked by hand, match the site.
 
 ## Open questions
 
-- Search pages show 30 ads each. If they include prices, they may beat weekly rechecks.
-- Database: SQLite is enough to start. Postgres if the website needs it.
-- Where the daily run lives. A laptop that sleeps will miss days.
+- Do search pages show prices? That decides how rechecks work.
+- What does a removed ad look like?
+- What counts as a good deal, and which trends to show. Decide after seeing real data.
