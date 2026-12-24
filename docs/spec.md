@@ -91,8 +91,11 @@ The page has no posting date and no VIN. Trim, color, and engine appear only in 
    Save every raw page compressed under `data/`.
 3. **Parse.** Saved page in, typed record out. No network. Keep values as the
    ad wrote them.
-4. **Store.** One SQLite file in `data/`: `ads` (first seen, last seen), `price_history`,
-   `dealers`, `runs`. It can always be rebuilt from the saved pages without visiting the site.
+4. **Store.** `car-market load` fills one SQLite file, `data/market.db`: `ads` (latest values, first
+   seen, last seen), `price_history` (a row when the price changes), and `pages` (what is already
+   loaded). Dates come from the save time inside each compressed page, so first seen is the day we
+   saved the ad, not the day it was posted. The file can always be rebuilt from the saved pages:
+   after a parser change, delete it and load again. `runs` comes with the daily run.
 5. **Report.** After each run print found, new, changed, gone, and failed.
 
 **Crawl rules:** one request at a time, 2 seconds apart, in a visible browser window that keeps

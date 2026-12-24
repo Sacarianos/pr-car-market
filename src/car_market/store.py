@@ -1,0 +1,206 @@
+"""Load saved ad pages into a SQLite database that keeps price history. No network."""
+
+import gzip
+import json
+import re
+import sqlite3
+import zlib
+from collections.abc import Callable
+from contextlib import closing
+from dataclasses import dataclass, field, fields
+from datetime import UTC, date, datetime
+from pathlib import Path
+
+from car_market.ad_page import Ad, AdPageError, parse_ad
+
+# Values are stored as the ad wrote them. Lists are JSON, and times are UTC.
+SCHEMA = (
+    """
+    CREATE TABLE IF NOT EXISTS ads (
+        ad_id INTEGER PRIMARY KEY,
+        title TEXT NOT NULL,
+        make_id INTEGER NOT NULL,
+        make TEXT NOT NULL,
+        model_id INTEGER NOT NULL,
+        model TEXT NOT NULL,
+        year INTEGER NOT NULL,
+        price INTEGER,
+        price_note TEXT,
+        mileage INTEGER,
+        transmission TEXT,
+        fuel TEXT,
+        condition TEXT,
+        town TEXT,
+        vehicle_type_id INTEGER,
+        dealer_id INTEGER NOT NULL,
+        seller_name TEXT,
+        phones TEXT NOT NULL,
+        inbox_id INTEGER,
+        description TEXT,
+        photo_urls TEXT NOT NULL,
+        photo_date TEXT,
+        warnings TEXT NOT NULL,
+        first_seen TEXT NOT NULL,
+        last_seen TEXT NOT NULL
+    ) STRICT
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS price_history (
+        ad_id INTEGER NOT NULL REFERENCES ads,
+        seen_at TEXT NOT NULL,
+        price INTEGER,
+        price_note TEXT,
+        PRIMARY KEY (ad_id, seen_at)
+    ) STRICT
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS pages (
+        ad_id INTEGER NOT NULL REFERENCES ads,
+        saved_at TEXT NOT NULL,
+        PRIMARY KEY (ad_id, saved_at)
+    ) STRICT
+    """,
+)
+AD_COLUMNS = [f.name for f in fields(Ad)]
+PAGES_BETWEEN_PROGRESS_LINES = 1000
+
+
+class StoreError(Exception):
+    """The database can't be used."""
+
+
+class PageError(ValueError):
+    """One saved page can't be loaded."""
+
+
+@dataclass
+class LoadResult:
+    """Ads are counted once each, however many pages they have. Failures are per page."""
+
+    new: int = 0
+    changed: int = 0
+    unchanged: int = 0
+    failures: list[str] = field(default_factory=list[str])
+
+
+def load_folder(
+    folder: Path, db: Path, log: Callable[[str], object] = lambda _: None
+) -> LoadResult:
+    """Load every page not loaded yet, oldest first. A crash loads nothing."""
+    result = LoadResult()
+    found: list[tuple[str, int, Path]] = []
+    for path in find_pages(folder):
+        try:
+            found.append((_saved_at(path), _ad_id(path), path))
+        except (PageError, OSError) as error:
+            result.failures.append(f"{path.relative_to(folder)}: {error}")
+
+    status: dict[int, str] = {}
+    with closing(sqlite3.connect(db, isolation_level=None)) as connection:
+        connection.execute("PRAGMA foreign_keys = ON")
+        connection.execute("BEGIN IMMEDIATE")  # Closing without a COMMIT undoes everything.
+        for table in SCHEMA:
+            connection.execute(table)
+        _check_columns(connection)
+        for done, (saved_at, ad_id, path) in enumerate(sorted(found), start=1):
+            try:
+                outcome = _load_page(connection, saved_at, ad_id, path)
+            except (PageError, AdPageError, OSError) as error:
+                result.failures.append(f"{path.relative_to(folder)}: {error}")
+            else:
+                if status.get(ad_id, "unchanged") == "unchanged":
+                    status[ad_id] = outcome
+            if done % PAGES_BETWEEN_PROGRESS_LINES == 0:
+                log(f"{done} of {len(found)} pages")
+        connection.execute("COMMIT")
+
+    outcomes = list(status.values())
+    result.new = outcomes.count("new")
+    result.changed = outcomes.count("changed")
+    result.unchanged = outcomes.count("unchanged")
+    return result
+
+
+def find_pages(folder: Path) -> list[Path]:
+    """Saved pages in the folder and below, without the ones the collector set aside."""
+    return sorted(
+        path
+        for pattern in ("*.html", "*.html.gz")
+        for path in folder.rglob(pattern)
+        if "not_ads" not in path.relative_to(folder).parts
+    )
+
+
+def _load_page(connection: sqlite3.Connection, saved_at: str, ad_id: int, path: Path) -> str:
+    key = (ad_id, saved_at)
+    if connection.execute("SELECT 1 FROM pages WHERE ad_id = ? AND saved_at = ?", key).fetchone():
+        return "unchanged"
+    before = connection.execute(
+        f"SELECT last_seen, price, {', '.join(AD_COLUMNS)} FROM ads WHERE ad_id = ?", (ad_id,)
+    ).fetchone()
+    if before is not None and saved_at < before[0]:
+        raise PageError("older than what is loaded for this ad: delete the database and load again")
+    try:
+        html = gzip.decompress(path.read_bytes())
+    except (EOFError, gzip.BadGzipFile, zlib.error) as error:
+        raise PageError("damaged file") from error
+    ad = parse_ad(html)
+    if ad.ad_id != ad_id:
+        raise PageError(f"holds ad {ad.ad_id} instead")
+
+    values = tuple(_to_sql(getattr(ad, name)) for name in AD_COLUMNS)
+    if before is None:
+        marks = ", ".join("?" * (len(AD_COLUMNS) + 2))
+        connection.execute(
+            f"INSERT INTO ads ({', '.join(AD_COLUMNS)}, first_seen, last_seen) VALUES ({marks})",
+            (*values, saved_at, saved_at),
+        )
+    else:
+        assignments = ", ".join(f"{name} = ?" for name in AD_COLUMNS)
+        connection.execute(
+            f"UPDATE ads SET {assignments}, last_seen = ? WHERE ad_id = ?",
+            (*values, saved_at, ad_id),
+        )
+    if before is None or before[1] != ad.price:
+        connection.execute(
+            "INSERT INTO price_history VALUES (?, ?, ?, ?)",
+            (ad_id, saved_at, ad.price, ad.price_note),
+        )
+    connection.execute("INSERT INTO pages VALUES (?, ?)", key)
+    if before is None:
+        return "new"
+    return "unchanged" if before[2:] == values else "changed"
+
+
+def _check_columns(connection: sqlite3.Connection) -> None:
+    """A database from another version of the parser would mix old and new meanings."""
+    columns = [row[1] for row in connection.execute("PRAGMA table_info(ads)")]
+    if columns != [*AD_COLUMNS, "first_seen", "last_seen"]:
+        raise StoreError(
+            "the database has other columns than this version: delete it and load again"
+        )
+
+
+def _ad_id(path: Path) -> int:
+    match = re.fullmatch(r"([1-9][0-9]{0,11})\.html\.gz", path.name)
+    if match is None:
+        raise PageError("not named after an ad id")
+    return int(match[1])
+
+
+def _saved_at(path: Path) -> str:
+    """When the page was saved, from inside the file. Copying a file changes its own date."""
+    with path.open("rb") as file:
+        header = file.read(8)
+    if len(header) < 8 or header[:2] != b"\x1f\x8b":
+        raise PageError("not a compressed page, so it has no save time")
+    seconds = int.from_bytes(header[4:8], "little")
+    if seconds == 0:
+        raise PageError("no save time inside the file")
+    return datetime.fromtimestamp(seconds, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _to_sql(value: object) -> object:
+    if isinstance(value, tuple):
+        return json.dumps(value, ensure_ascii=False)
+    return value.isoformat() if isinstance(value, date) else value
