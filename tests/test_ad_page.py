@@ -129,6 +129,17 @@ def test_an_unclear_badge_is_null_with_a_warning(badge: bytes, warning: str) -> 
     assert ad.warnings == (warning,)
 
 
+def test_a_badge_in_nested_spans_counts_once() -> None:
+    page = load("ad_new")
+    badge = (
+        b'<img src="https://example.test/trans_listing_new_car_no_backg.png"'
+        b' alt="Brand New Frontier" />'
+    )
+    assert badge in page
+    ad = parse_ad(page.replace(badge, b'<span class="Tahoma14blacknound">' + badge + b"</span>"))
+    assert (ad.condition, ad.warnings) == ("Nuevo", ())
+
+
 def test_description_never_fills_a_missing_field() -> None:
     page = (
         load("ad_private")

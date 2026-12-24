@@ -27,4 +27,4 @@ These cost real time in an earlier data pipeline and apply here too.
 - PR #2 removed the agent block on the site and was merged without a review. Rule changes get
   their own PR. PR #15.
 - New cars came out with a blank condition and nothing said so, because their badge has no name.
-  Match known values and warn on anything else. Issue #5.
+  Match known values and warn on anything else. PR #17.
