@@ -25,7 +25,7 @@ def test_dealer_ad() -> None:
         model="1500",
         year=2021,
         price=31500,
-        price_label="Liquidación",
+        price_note="Liquidación",
         mileage=45210,
         transmission="Automatica",
         fuel=None,
@@ -39,6 +39,7 @@ def test_dealer_ad() -> None:
         description="Automática, pantalla de 12”.",
         photo_urls=(f"{PHOTOS}a_Big.jpg", f"{PHOTOS}b_Big.jpg", f"{PHOTOS}c_Big.jpg"),
         photo_date=date(2026, 3, 7),
+        warnings=(),
     )
 
 
@@ -47,7 +48,7 @@ def test_private_ad() -> None:
     assert ad.dealer_id == 0
     assert ad.seller_name == "Persona Ficticia"
     assert (ad.make, ad.model, ad.year) == ("Toyota", "Yaris", 2015)
-    assert (ad.price, ad.price_label) == (7900, None)
+    assert (ad.price, ad.price_note) == (7900, None)
     assert ad.description == "buenas condiciones"
     assert ad.photo_urls == ("https://example.test/FF/T/2026/12/4/d_Big.jpg",)
     assert ad.photo_date == date(2026, 12, 4)
@@ -81,7 +82,7 @@ def test_dollar_amount_in_the_title_is_not_the_price() -> None:
         (b"/T/2026/12/4/", b"/T/2026/0/0/", "photo_date"),
         (b"TipoC=1", b"TipoC=", "vehicle_type_id"),
         (b"TipoC=1", b"TipoC=1x", "vehicle_type_id"),
-        (b'name="Usado" ', b"", "condition"),
+        (b"Usado_Small.png", b"mystery.png", "condition"),
     ],
 )
 def test_a_malformed_optional_value_is_null(good: bytes, bad: bytes, field: str) -> None:
@@ -90,6 +91,53 @@ def test_a_malformed_optional_value_is_null(good: bytes, bad: bytes, field: str)
     ad = parse_ad(page.replace(good, bad))
     assert getattr(ad, field) is None
     assert ad.ad_id == 10000002
+
+
+def test_new_car_with_blank_mileage() -> None:
+    ad = parse_ad(load("ad_new"))
+    assert (ad.condition, ad.mileage, ad.warnings) == ("Nuevo", None, ())
+    assert (ad.price, ad.price_note) == (38500, "Pregunte por Prueba")
+
+
+def test_hybrid() -> None:
+    ad = parse_ad(load("ad_hybrid"))
+    assert (ad.fuel, ad.price, ad.condition) == ("Hibrido", 21300, "Usado")
+
+
+@pytest.mark.parametrize(
+    ("badge", "warning"),
+    [
+        (b'<img src="https://example.test/mystery.png" />', "unknown condition badge: mystery.png"),
+        (b'<img src="https://[bad/mystery.png" />', "unknown condition badge: mystery.png"),
+        (b"<img />", "unknown condition badge: image with no file name"),
+        (b"", "no condition badge"),
+        (
+            b'<img src="/Usado_Small.png" /><img src="/trans_listing_new_car_no_backg.png" />',
+            "more than one condition badge: Usado_Small.png, trans_listing_new_car_no_backg.png",
+        ),
+    ],
+)
+def test_an_unclear_badge_is_null_with_a_warning(badge: bytes, warning: str) -> None:
+    good = (
+        b'<img src="https://example.test/trans_listing_new_car_no_backg.png"'
+        b' alt="Brand New Frontier" />'
+    )
+    page = load("ad_new")
+    assert good in page
+    ad = parse_ad(page.replace(good, badge))
+    assert ad.condition is None
+    assert ad.warnings == (warning,)
+
+
+def test_a_badge_in_nested_spans_counts_once() -> None:
+    page = load("ad_new")
+    badge = (
+        b'<img src="https://example.test/trans_listing_new_car_no_backg.png"'
+        b' alt="Brand New Frontier" />'
+    )
+    assert badge in page
+    ad = parse_ad(page.replace(badge, b'<span class="Tahoma14blacknound">' + badge + b"</span>"))
+    assert (ad.condition, ad.warnings) == ("Nuevo", ())
 
 
 def test_description_never_fills_a_missing_field() -> None:

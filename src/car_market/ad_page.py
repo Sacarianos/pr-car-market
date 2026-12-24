@@ -7,6 +7,12 @@ from urllib.parse import parse_qs, urlsplit
 
 from bs4 import BeautifulSoup, Tag
 
+# An allowlist by image file name. The new-car badge has no name or id to go by.
+CONDITION_BADGES = {
+    "Usado_Small.png": "Usado",
+    "trans_listing_new_car_no_backg.png": "Nuevo",
+}
+
 
 class AdPageError(ValueError):
     """The page is not an ad, or a field every ad has is missing."""
@@ -22,7 +28,7 @@ class Ad:
     model: str
     year: int
     price: int | None
-    price_label: str | None
+    price_note: str | None  # Free text the seller types after the price.
     mileage: int | None
     transmission: str | None
     fuel: str | None
@@ -36,6 +42,7 @@ class Ad:
     description: str | None
     photo_urls: tuple[str, ...]
     photo_date: date | None  # Upload date of the first photo. Sellers reuse photos.
+    warnings: tuple[str, ...]  # Fields left null because the page was unclear.
 
 
 def parse_ad(html: bytes) -> Ad:
@@ -54,7 +61,9 @@ def parse_ad(html: bytes) -> Ad:
     if not dash:
         raise AdPageError(f"make and model not split by a dash: {make!r}")
 
-    lines = _detail_lines(year_link)
+    spans = _detail_spans(year_link)
+    lines = [_text(span) for span in spans]
+    condition, warnings = _condition(spans)
     price = _first_match(r"\$\s*(\d[\d,]*)(?:\.\d+)?(.*)", lines)
     mileage = _first_match(r"Millaje - (\d[\d,]*)$", lines)
     # This span also wraps the town.
@@ -74,11 +83,11 @@ def parse_ad(html: bytes) -> Ad:
         model=model,
         year=_query_int(query, "FromYear"),
         price=_int(price),
-        price_label=(price[2].strip(" ,") or None) if price else None,
+        price_note=(price[2].strip(" ,") or None) if price else None,
         mileage=_int(mileage),
         transmission=transmission[1] if transmission else None,
         fuel=_fuel(year_link),
-        condition=_condition(soup),
+        condition=condition,
         town=town[1] if town else None,
         vehicle_type_id=_vehicle_type(soup),
         dealer_id=int(ids[2]),
@@ -93,6 +102,7 @@ def parse_ad(html: bytes) -> Ad:
         description=_optional_text(soup, "span.comment.more"),
         photo_urls=photo_urls,
         photo_date=_photo_date(photo_urls),
+        warnings=warnings,
     )
 
 
@@ -100,16 +110,16 @@ def _text(tag: Tag) -> str:
     return " ".join(tag.get_text().split())
 
 
-def _detail_lines(year_link: Tag) -> list[str]:
-    """The lines after the title and before the description, both of which sellers type freely."""
-    lines: list[str] = []
+def _detail_spans(year_link: Tag) -> list[Tag]:
+    """The spans after the title and before the description, both of which sellers type freely."""
+    spans: list[Tag] = []
     for span in year_link.find_all_next("span"):
         classes = span.get_attribute_list("class")
         if "comment" in classes:
             break
         if "Tahoma14blacknound" in classes:
-            lines.append(_text(span))
-    return lines
+            spans.append(span)
+    return spans
 
 
 def _require(soup: BeautifulSoup, selector: str) -> Tag:
@@ -140,14 +150,26 @@ def _query_int(query: dict[str, list[str]], name: str) -> int:
 
 
 def _fuel(year_link: Tag) -> str | None:
-    """The spec puts fuel between the year and the price. No saved page shows one yet."""
+    """The spec puts fuel between the year and the price."""
     after = year_link.next_sibling
     return (" ".join(str(after).split()).strip(" ,") or None) if after else None
 
 
-def _condition(soup: BeautifulSoup) -> str | None:
-    badge = soup.select_one("img#Usado[name], img[itemprop=image][name]")
-    return (str(badge["name"]) or None) if badge else None
+def _condition(spans: list[Tag]) -> tuple[str | None, tuple[str, ...]]:
+    """The condition, plus a warning when the badge doesn't settle it."""
+    # Spans nest, so the same image can turn up twice.
+    images = {id(image): image for span in spans for image in span.find_all("img")}.values()
+    names = [
+        str(image.get("src", "")).partition("?")[0].rpartition("/")[2] or "image with no file name"
+        for image in images
+    ]
+    if not names:
+        return None, ("no condition badge",)
+    if len(names) > 1:
+        return None, (f"more than one condition badge: {', '.join(names)}",)
+    if names[0] not in CONDITION_BADGES:
+        return None, (f"unknown condition badge: {names[0]}",)
+    return CONDITION_BADGES[names[0]], ()
 
 
 def _vehicle_type(soup: BeautifulSoup) -> int | None:
