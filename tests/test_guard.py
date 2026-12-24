@@ -52,6 +52,7 @@ def antigravity(repo: Path, tool: str, **args: str) -> str:
         "git push --all origin",
         "gh pr merge 3 --squash",
         "gh api -X PUT repos/me/app/pulls/3/merge",
+        "curl -s https://www.clasificadosonline.com/Transportation.asp",
         "uv run car-market scrape --live",
         "cat .env",
         "cat ./config/.env",
@@ -71,7 +72,6 @@ def test_blocks(repo: Path, command: str) -> None:
         "git commit -m 'explain why git push origin main is blocked'",
         "gh pr create --title 'Add parser' --body-file .scratch/pr.md",
         "grep -rn clasificadosonline.com src",
-        "curl -s https://www.clasificadosonline.com/Transportation.asp",
         "cat .env.example",
         "make check",
     ],
@@ -88,9 +88,10 @@ def test_blocks_plain_push_on_main(repo: Path) -> None:
     assert antigravity(repo, "run_command", CommandLine="git push") == "deny"
 
 
-def test_allows_fetching_the_site(repo: Path) -> None:
-    assert run(repo, "WebFetch", url="https://www.clasificadosonline.com/x.asp") == 0
-    assert antigravity(repo, "read_url", Url="https://www.clasificadosonline.com/") == "allow"
+def test_blocks_fetching_the_site(repo: Path) -> None:
+    assert run(repo, "WebFetch", url="https://www.clasificadosonline.com/x.asp") == 2
+    assert run(repo, "WebFetch", url="https://docs.python.org/3/") == 0
+    assert antigravity(repo, "read_url", Url="https://www.clasificadosonline.com/") == "deny"
 
 
 @pytest.mark.parametrize("start_in", [".", ".agents"])

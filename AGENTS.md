@@ -26,8 +26,8 @@ CI runs `make check` and nothing else. Never add a CI step that `make check` doe
 
 ## Hard limits
 
-- **Only the human runs `--live`.** Agents may fetch single pages to inspect them. Save them in
-  `data/`.
+- **Agents never request pages from the site.** Its robots.txt bans AI crawlers. Work from the
+  pages in `tests/fixtures/` and the ones the human saved in `data/`. Only the human runs `--live`.
 - **No scraped data in Git.** `data/` is never committed. Pages in `tests/fixtures/` are made up
   and copy the structure of real ones.
 - **Never push to `main` and never merge.** The human merges.
