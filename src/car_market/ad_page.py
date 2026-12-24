@@ -55,8 +55,8 @@ def parse_ad(html: bytes) -> Ad:
         raise AdPageError(f"make and model not split by a dash: {make!r}")
 
     lines = _detail_lines(year_link)
-    price = _first_match(r"\$\s*([\d,]+)(?:\.\d+)?(.*)", lines)
-    mileage = _first_match(r"Millaje - ([\d,]+)$", lines)
+    price = _first_match(r"\$\s*(\d[\d,]*)(?:\.\d+)?(.*)", lines)
+    mileage = _first_match(r"Millaje - (\d[\d,]*)$", lines)
     # This span also wraps the town.
     transmission = _first_match(r"(?:Transmision )?(Automatica|Standard)\b", lines)
     town = _first_match(r"Pueblo: (.+)", lines)
@@ -148,9 +148,15 @@ def _fuel(year_link: Tag) -> str | None:
 
 def _vehicle_type(soup: BeautifulSoup) -> int | None:
     link = soup.select_one('a[href*="UDTListCategoria.asp?TipoC="]')
-    return _query_int(parse_qs(urlsplit(str(link["href"])).query), "TipoC") if link else None
+    match = re.search(r"TipoC=(\d+)", str(link["href"])) if link else None
+    return int(match[1]) if match else None
 
 
 def _photo_date(photo_urls: tuple[str, ...]) -> date | None:
     match = re.search(r"/T/(\d{4})/(\d{1,2})/(\d{1,2})/", photo_urls[0]) if photo_urls else None
-    return date(int(match[1]), int(match[2]), int(match[3])) if match else None
+    if match is None:
+        return None
+    try:
+        return date(int(match[1]), int(match[2]), int(match[3]))
+    except ValueError:
+        return None  # Not a real date, such as month 0.

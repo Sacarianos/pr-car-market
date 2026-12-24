@@ -3,6 +3,8 @@
 import gzip
 from pathlib import Path
 
+import pytest
+
 from car_market.crawl import CrawlResult, Page, crawl
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -85,3 +87,16 @@ def test_a_hundred_misses_in_a_row_stop_the_run(tmp_path: Path) -> None:
     result = run(site, tmp_path, 500)
     assert len(site.asked) == 100
     assert result.stopped is not None and "100 misses" in result.stopped
+
+
+def test_a_page_that_crashes_the_parser_is_still_on_disk(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(_: bytes) -> None:
+        raise RuntimeError("parser bug")
+
+    monkeypatch.setattr("car_market.crawl.parse_ad", broken)
+    with pytest.raises(RuntimeError):
+        run(FakeSite(ad(FIRST)), tmp_path, 1)
+    kept = tmp_path / "not_ads" / f"{FIRST}.html.gz"
+    assert gzip.decompress(kept.read_bytes()) == ad(FIRST).body

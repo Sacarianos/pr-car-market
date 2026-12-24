@@ -73,6 +73,23 @@ def test_dollar_amount_in_the_title_is_not_the_price() -> None:
     assert ad.price == 7900
 
 
+@pytest.mark.parametrize(
+    ("good", "bad", "field"),
+    [
+        (b"$7,900", b"$,", "price"),
+        (b"Millaje - 81000", b"Millaje - ,", "mileage"),
+        (b"/T/2026/12/4/", b"/T/2026/0/0/", "photo_date"),
+        (b"TipoC=1", b"TipoC=", "vehicle_type_id"),
+    ],
+)
+def test_a_malformed_optional_value_is_null(good: bytes, bad: bytes, field: str) -> None:
+    page = load("ad_private")
+    assert good in page
+    ad = parse_ad(page.replace(good, bad))
+    assert getattr(ad, field) is None
+    assert ad.ad_id == 10000002
+
+
 def test_description_never_fills_a_missing_field() -> None:
     page = (
         load("ad_private")
