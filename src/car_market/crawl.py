@@ -12,6 +12,7 @@ SECONDS_BETWEEN_REQUESTS = 2
 FIRST_BACKOFF_SECONDS = 10
 MAX_FAILURES_IN_A_ROW = 5
 MAX_MISSES_IN_A_ROW = 100
+REDIRECTS = {301, 302, 303, 307, 308}  # Counted as misses and never followed.
 
 
 @dataclass(frozen=True)
@@ -67,18 +68,20 @@ def crawl(
                 return result
             wait = FIRST_BACKOFF_SECONDS * 2 ** (failures - 1)
 
-        if page.status not in {200, 404, 410}:
+        if page.status not in {200, 404, 410} | REDIRECTS:
             result.stopped = f"the site answered {page.status} at ad {ad_id}"
             return result
 
+        # On disk before parsing, so a parser bug never costs us the page.
+        unchecked = not_ads / target.name
+        _save(unchecked, page.body)
         problem = _why_not_this_ad(page, ad_id)
         if problem is None:
-            _save(target, page.body)
+            unchecked.replace(target)
             result.saved += 1
             misses = 0
             log(f"{ad_id}: saved")
             continue
-        _save(not_ads / target.name, page.body)
         result.missed += 1
         misses += 1
         log(f"{ad_id}: {problem}")

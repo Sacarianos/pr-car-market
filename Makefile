@@ -18,11 +18,13 @@ typecheck:
 	uv run pyright
 
 test:
+	uv run playwright install chromium
 	uv run pytest --cov=car_market --cov-report=term-missing
 
 secrets:
 	gitleaks git --redact --no-banner .
 
-# The only network call in `make check`: the public advisory database.
+# `make check` uses the network for two things: this public advisory database, and the browser
+# download in `test`, which does nothing once it is installed.
 audit:
 	uv run pip-audit --skip-editable --progress-spinner off

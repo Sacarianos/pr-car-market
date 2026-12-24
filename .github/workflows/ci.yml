@@ -1,5 +1,5 @@
 # CI runs `make check` and nothing else, so local and CI can't drift apart.
-# No secrets: tests never touch the network (pytest-socket enforces it).
+# No secrets: tests never leave the runner (pytest-socket and a Chromium host rule enforce it).
 name: CI
 
 on:
