@@ -56,7 +56,10 @@ def parse_ad(html: bytes) -> Ad:
     soup = BeautifulSoup(source, "html.parser")
 
     year_link = _require(soup, 'a[href*="UDTListMarcaModeloY.asp"]')
-    query = parse_qs(urlsplit(str(year_link["href"])).query)
+    try:
+        query = parse_qs(urlsplit(str(year_link["href"])).query)
+    except ValueError as error:
+        raise AdPageError(f"broken year link: {error}") from error
     make, dash, model = _text(
         _require(soup, 'a.Tahoma14blacknound[href*="UDTransListingADV.asp?Modelo="]')
     ).partition(" - ")

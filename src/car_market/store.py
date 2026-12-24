@@ -146,12 +146,17 @@ def _load_page(
         html = gzip.decompress(path.read_bytes())
     except (EOFError, gzip.BadGzipFile, zlib.error) as error:
         raise PageError("damaged file") from error
-    ad = parse_ad(html)
+    try:
+        ad = parse_ad(html)
+    except AdPageError:
+        raise
+    except Exception as error:  # One odd page must never cost us the rest of the load.
+        raise PageError(f"the parser crashed: {type(error).__name__}: {error}") from error
     if ad.ad_id != ad_id:
         raise PageError(f"holds ad {ad.ad_id} instead")
 
     before = connection.execute(
-        f"SELECT last_seen, price, {', '.join(AD_COLUMNS)} FROM ads WHERE ad_id = ?", (ad_id,)
+        f"SELECT last_seen, {', '.join(AD_COLUMNS)} FROM ads WHERE ad_id = ?", (ad_id,)
     ).fetchone()
     if before is not None and saved_at < before[0]:
         raise PageError("older than what is loaded for this ad: delete the database and load again")
@@ -169,7 +174,12 @@ def _load_page(
             f"UPDATE ads SET {assignments}, last_seen = ? WHERE ad_id = ?",
             (*values, saved_at, ad_id),
         )
-    if before is None or before[1] != ad.price:
+    last_price = connection.execute(
+        "SELECT price FROM price_history WHERE ad_id = ? ORDER BY seen_at DESC LIMIT 1", (ad_id,)
+    ).fetchone()
+    # A price we couldn't read is not a price change. The parser warns when that happens.
+    unreadable = any(warning.startswith("price ") for warning in ad.warnings)
+    if not unreadable and last_price != (ad.price,):
         connection.execute(
             "INSERT INTO price_history VALUES (?, ?, ?, ?)",
             (ad_id, saved_at, ad.price, ad.price_note),
@@ -177,7 +187,7 @@ def _load_page(
     connection.execute("INSERT INTO pages VALUES (?, ?)", key)
     if before is None:
         return "new", ad.warnings
-    return "unchanged" if before[2:] == values else "changed", ad.warnings
+    return "unchanged" if before[1:] == values else "changed", ad.warnings
 
 
 def _check_columns(connection: sqlite3.Connection) -> None:

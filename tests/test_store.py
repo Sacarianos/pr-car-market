@@ -163,6 +163,38 @@ def test_an_absurd_number_does_not_stop_the_load(tmp_path: Path) -> None:
     assert [row[3] for row in rows(db, SEEN)] == [31500, None]
 
 
+def test_a_parser_crash_names_the_page_and_the_rest_still_load(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from car_market import store
+
+    real = store.parse_ad
+
+    def crash_on_the_private_ad(html: bytes) -> object:
+        if html == PRIVATE:
+            raise RecursionError("too deep")
+        return real(html)
+
+    monkeypatch.setattr(store, "parse_ad", crash_on_the_private_ad)
+    pages = tmp_path / "pages"
+    save(pages, 10000001, DEALER)
+    save(pages, 10000002, PRIVATE)
+    result = load_folder(pages, tmp_path / "market.db")
+    assert (result.new, result.failures) == (
+        1,
+        ["10000002.html.gz: the parser crashed: RecursionError: too deep"],
+    )
+
+
+def test_an_unreadable_price_is_not_a_price_change(tmp_path: Path) -> None:
+    pages, db = tmp_path / "pages", tmp_path / "market.db"
+    for day, price in enumerate([b"$" + b"9" * 20, b"$7,900", b"$" + b"9" * 20, b"$7,900"]):
+        page = PRIVATE.replace(b"$7,900", price)
+        save(pages, 10000002, page, MONDAY + day * DAY)
+        load_folder(pages, db)
+    assert rows(db, PRICES) == [(10000002, "2026-12-08T12:00:00Z", 7900, None)]
+
+
 def test_a_failed_page_is_tried_again(tmp_path: Path) -> None:
     db = tmp_path / "market.db"
     save(tmp_path / "pages", 10000002, b"half a page")

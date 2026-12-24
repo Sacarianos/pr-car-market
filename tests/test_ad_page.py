@@ -177,6 +177,14 @@ def test_an_absurdly_long_required_number_is_an_error(good: bytes, bad: bytes) -
         parse_ad(page.replace(good, bad))
 
 
+def test_a_broken_year_link_is_an_error() -> None:
+    page = load("ad_private")
+    good = b'href="/UDTListMarcaModeloY.asp'
+    assert good in page
+    with pytest.raises(AdPageError, match="broken year link"):
+        parse_ad(page.replace(good, b'href="http://[x/UDTListMarcaModeloY.asp'))
+
+
 def test_description_never_fills_a_missing_field() -> None:
     page = (
         load("ad_private")

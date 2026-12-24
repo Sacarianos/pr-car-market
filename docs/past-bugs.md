@@ -28,3 +28,5 @@ These cost real time in an earlier data pipeline and apply here too.
   their own PR. PR #15.
 - New cars came out with a blank condition and nothing said so, because their badge has no name.
   Match known values and warn on anything else. PR #17.
+- One page with an absurdly long number or a broken link stopped the whole load without naming the
+  page. Catch any parser crash per page, name the page, and load the rest. PR #19.
