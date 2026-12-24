@@ -1,0 +1,15 @@
+{
+  "$schema": "https://t3.codes/schema/t3.json",
+  "defaultThreadEnvMode": "worktree",
+  "scripts": [
+    {
+      "name": "Setup",
+      "command": "uv sync --locked && uvx pre-commit install",
+      "icon": "configure",
+      "runOnWorktreeCreate": true,
+      "async": false
+    },
+    { "name": "Check", "command": "make check", "icon": "test" },
+    { "name": "Format", "command": "make format", "icon": "lint" }
+  ]
+}

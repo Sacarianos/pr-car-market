@@ -1,0 +1,16 @@
+{
+  "guard": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -f hooks/guard.py ]; then python3 hooks/guard.py; else python3 .agents/hooks/guard.py; fi",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
