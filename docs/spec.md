@@ -8,12 +8,24 @@ The website gets its own spec after we see real data.
 
 ## Before the first live run (human)
 
-- [ ] Read the site's terms. If they ban scraping, ask for permission before going on.
+- [x] Ask for permission. An automatic reply in December 2026 allowed collecting the data for
+      non-commercial use only. Keep a copy of it outside Git.
+- [ ] Read the site's terms and check that they agree with that reply.
+- [ ] Ask the site to let the collector through. It answers 403 to curl and to headless
+      Chrome, but loads in a normal browser.
 - [ ] Save about 10 ad pages and 3 search pages by hand from a browser.
 
 ## What we know about the site
 
-Checked by hand on December 2, 2026. Treat it as a starting point and confirm it on saved pages.
+Checked by hand on December 2, 2026. The ad page fields were confirmed on one dealer ad and one
+private ad on December 24. The search page still needs a saved page.
+
+**Ad ids go up over time.** Across 41 ads, id order matched photo date order in 801 of 820 pairs.
+Ids rose by about 620 a day in December. Not every id has to be a car ad.
+
+**robots.txt**, read December 24, 2026: bans `anthropic-ai`, `Claude-Web`, `GPTBot`, `CCbot`, and
+three other named bots from the whole site. Everyone else is only kept out of `/tomtom-sdk/`. It
+says nothing about commercial use and sets no crawl delay.
 
 **Encoding:** `windows-1252`.
 
@@ -37,20 +49,25 @@ Checked by hand on December 2, 2026. Treat it as a starting point and confirm it
 
 | Field | Type | Where |
 |---|---|---|
-| `ad_id` | int | URL |
+| `ad_id`, `dealer_id` | int | `AddDataLog(1, ad, dealer, ...)` in a script; dealer 0 = private |
 | `title` | text | `span.Tahoma14blacknound > strong` |
 | `make_id`, `model_id`, `year` | int | query of `a[href*="UDTListMarcaModeloY.asp"]` |
-| `price` | int or null | first `$` amount in `span.Tahoma14blacknound` |
+| `make`, `model` | text | `a[href*="UDTransListingADV.asp?Modelo="]`, `RAM - 1500` |
+| `price`, `price_label` | int or null, text or null | `$43,992 , Liquidación`, after the year |
 | `mileage` | int or null | `Millaje - 64237` |
-| `transmission` | text | `Transmision Automatica` or `Standard` |
-| `fuel` | text or null | between year and price, `Hibrido` |
-| `town` | text | `Pueblo: Camuy` |
-| `dealer_id` | int or null | `ID` in `a[href*="PartnersListingTranspID.asp"]`; 0 = private |
-| `dealer_name` | text or null | dealers only |
-| `description` | text | `meta[property="og:description"]` |
+| `transmission` | text or null | `Transmision Automatica` or `Standard` |
+| `fuel` | text or null | between year and price, `Hibrido`. Not confirmed on a saved page. |
+| `condition` | text or null | name of the badge image, `Usado` |
+| `town` | text or null | `Pueblo: Camuy` |
+| `vehicle_type_id` | int or null | `TipoC` in `a[href*="UDTListCategoria.asp"]`; 1 auto, 12 pickup, 13 SUV, 15 van |
+| `seller_name` | text or null | `.contact-card__seller span` |
+| `phones` | list | `tel:` links in `.contact-card` |
+| `inbox_id` | int or null | fourth value in `openInboxModal(...)`; may identify the seller |
+| `description` | text or null | `span.comment.more`. The meta tag adds "Puerto Rico" to the end. |
+| `photo_urls` | list | `a#Trans` and `a[data-zoom-id="Trans"]`. Links only, no images. |
 | `photo_date` | date or null | `/T/YYYY/MM/DD/` in the first photo URL |
 
-Dealer or private matched on all 22 ads checked. Confirm it on a bigger sample.
+The page has no posting date and no VIN. Trim, color, and engine appear only in free text.
 
 **Known bad data**
 - Price is sometimes a monthly payment (`$419`) or has a typo (`$18`).
@@ -61,34 +78,37 @@ Dealer or private matched on all 22 ads checked. Confirm it on a bigger sample.
 
 ## Phase 1 design
 
-1. **Discover.** Page through search results for every make. Save each row's id, price,
-   mileage, town, and dealer id as today's snapshot.
-2. **Fetch.** Open an ad page only when the ad is new or its price changed. Save the raw page
-   compressed under `data/`.
+1. **Find new ads.** Count up from the highest saved id. Stop after 100 misses in a row and retry
+   recent gaps the next day. The first run starts 30 days back, about 18,600 ids.
+2. **Recheck.** Open each active ad about once a week for price changes and removals. Save every
+   raw page compressed under `data/`.
 3. **Parse.** Saved page in, typed record out. No network. Keep raw values beside cleaned ones.
 4. **Store.** `ads` (first seen, last seen), `price_history`, `dealers`, `runs`.
 5. **Report.** After each run print found, new, changed, gone, and failed.
 
-**Crawl rules:** one request at a time, 2 seconds apart, an honest user agent with a contact,
-back off on 429 and 5xx, stop after 5 failures in a row. The code enforces these.
+**Crawl rules:** one request at a time, 2 seconds apart, in a visible browser window that keeps its own
+user agent. No photos or scripts. No disguise to get past a block. Stop at once on a 403. Back off
+on timeouts, 429, and 5xx, and stop after 5 failures in a row. The code enforces these, and only
+the human runs it.
 
-**Gone:** missing from 3 full runs in a row. A run that failed or found far fewer ads than usual
-never marks an ad as gone. Gone does not mean sold.
+**Gone:** the ad page says it is no longer available. We need a saved removed ad to see how that
+looks. A 403, a timeout, or a page we can't parse never marks an ad as gone. Gone does not mean
+sold.
 
-**Privacy:** store no private seller names, phones, or emails. Raw pages contain them, so
-`data/` stays off Git and off any public server.
+**Seller contact details:** names, phones, and emails are public in the ads, so the collector may
+store them. All scraped data, saved pages included, stays local in `data/`, which Git ignores.
 
 ## Issues, in order
 
-1. Fixture tool: takes a hand-saved page, replaces names, phones, and emails, writes it to
-   `tests/fixtures/`.
-2. Ad page parser, against those fixtures.
-3. Search page parser, against those fixtures.
-4. Database and the snapshot logic (new, changed, gone).
-5. Polite HTTP client. High risk: it holds the crawl rules.
-6. `car-market scrape --live`, one make first, able to resume after a crash.
-7. All makes, split by year at the 3,000 limit.
-8. Daily schedule and a run summary.
+1. Ad page parser and `car-market parse`, against made-up pages in `tests/fixtures/` that copy the
+   structure of the real ones in `data/`. No real ads in Git.
+2. Tell a removed ad, an id that never existed, and a blocked request apart.
+3. Database and the snapshot logic (new, changed, gone).
+4. `car-market scrape --live`: a browser window that walks ad ids and resumes after a crash. High
+   risk: it holds the crawl rules.
+5. Find new ads daily: start from the highest saved id and retry recent gaps.
+6. Weekly rechecks.
+7. Daily schedule and a run summary.
 
 ## Done when
 
@@ -97,5 +117,6 @@ never marks an ad as gone. Gone does not mean sold.
 
 ## Open questions
 
+- Search pages show 30 ads each. If they include prices, they may beat weekly rechecks.
 - Database: SQLite is enough to start. Postgres if the website needs it.
 - Where the daily run lives. A laptop that sleeps will miss days.

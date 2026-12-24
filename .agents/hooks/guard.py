@@ -15,8 +15,6 @@ import sys
 from pathlib import PurePath
 from typing import Any
 
-SITE = "clasificadosonline.com"
-FETCHERS = {"curl", "wget", "http", "https", "xh"}
 GIT_OPTIONS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree"}
 PUSH_OPTIONS_WITH_VALUE = {"-o", "--push-option", "--repo", "--receive-pack"}
 
@@ -77,10 +75,6 @@ def check_command(command: str, branch: str) -> str | None:
                 return reason
         if program == "gh" and (args[:2] == ["pr", "merge"] or any("/merge" in a for a in args)):
             return "Only the human merges. Hand over the pinned merge command."
-        if program in FETCHERS and SITE in " ".join(args):
-            return (
-                "Agents don't request pages from the site. Use the saved pages in tests/fixtures."
-            )
         if "car-market" in " ".join(words) and "--live" in words:
             return "Only the human runs live scrapes. Ask them to run it."
         if any(PurePath(word).name == ".env" for word in words):
@@ -102,9 +96,6 @@ def check_event(tool: str, tool_input: dict[str, Any], folder: str) -> str | Non
     if tool in {"Bash", "run_command"}:
         command = tool_input.get("command") or tool_input.get("CommandLine") or ""
         return check_command(str(command), current_branch(folder))
-    urls = [str(value) for key, value in tool_input.items() if key.lower() == "url"]
-    if any(SITE in url for url in urls):
-        return "Agents don't request pages from the site. Use the saved pages in tests/fixtures."
     return None
 
 

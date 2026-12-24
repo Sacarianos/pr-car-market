@@ -1,0 +1,156 @@
+"""Turn one saved ad page into a typed record. No network."""
+
+import re
+from dataclasses import dataclass
+from datetime import date
+from urllib.parse import parse_qs, urlsplit
+
+from bs4 import BeautifulSoup, Tag
+
+
+class AdPageError(ValueError):
+    """The page is not an ad, or a field every ad has is missing."""
+
+
+@dataclass(frozen=True)
+class Ad:
+    ad_id: int
+    title: str
+    make_id: int
+    make: str
+    model_id: int
+    model: str
+    year: int
+    price: int | None
+    price_label: str | None
+    mileage: int | None
+    transmission: str | None
+    fuel: str | None
+    condition: str | None
+    town: str | None
+    vehicle_type_id: int | None
+    dealer_id: int  # 0 = private seller
+    seller_name: str | None
+    phones: tuple[str, ...]
+    inbox_id: int | None
+    description: str | None
+    photo_urls: tuple[str, ...]
+    photo_date: date | None  # Upload date of the first photo. Sellers reuse photos.
+
+
+def parse_ad(html: bytes) -> Ad:
+    # A few footer bytes are not valid windows-1252, so a strict decode would reject every page.
+    source = html.decode("windows-1252", errors="replace")
+    ids = re.search(r"AddDataLog\(\s*1\s*,\s*(\d+)\s*,\s*(\d+)\s*,", source)
+    if ids is None:
+        raise AdPageError("not an ad page: no AddDataLog call")
+    soup = BeautifulSoup(source, "html.parser")
+
+    year_link = _require(soup, 'a[href*="UDTListMarcaModeloY.asp"]')
+    query = parse_qs(urlsplit(str(year_link["href"])).query)
+    make, dash, model = _text(
+        _require(soup, 'a.Tahoma14blacknound[href*="UDTransListingADV.asp?Modelo="]')
+    ).partition(" - ")
+    if not dash:
+        raise AdPageError(f"make and model not split by a dash: {make!r}")
+
+    lines = _detail_lines(year_link)
+    price = _first_match(r"\$\s*([\d,]+)(?:\.\d+)?(.*)", lines)
+    mileage = _first_match(r"Millaje - ([\d,]+)$", lines)
+    # This span also wraps the town.
+    transmission = _first_match(r"(?:Transmision )?(Automatica|Standard)\b", lines)
+    town = _first_match(r"Pueblo: (.+)", lines)
+    condition = soup.select_one("img#Usado, img[itemprop=image][name]")
+    inbox = re.search(r"openInboxModal\(\s*\d+\s*,.*?,\s*(\d+)\s*,\s*\d+\s*\)", source)
+    photo_urls = tuple(
+        dict.fromkeys(str(a["href"]) for a in soup.select('a#Trans[href], a[data-zoom-id="Trans"]'))
+    )
+
+    return Ad(
+        ad_id=int(ids[1]),
+        title=_text(_require(soup, "span.Tahoma14blacknound > strong")),
+        make_id=_query_int(query, "Marca"),
+        make=make,
+        model_id=_query_int(query, "Modelo"),
+        model=model,
+        year=_query_int(query, "FromYear"),
+        price=_int(price),
+        price_label=(price[2].strip(" ,") or None) if price else None,
+        mileage=_int(mileage),
+        transmission=transmission[1] if transmission else None,
+        fuel=_fuel(year_link),
+        condition=str(condition["name"]) if condition else None,
+        town=town[1] if town else None,
+        vehicle_type_id=_vehicle_type(soup),
+        dealer_id=int(ids[2]),
+        seller_name=_optional_text(soup, ".contact-card__seller span"),
+        phones=tuple(
+            dict.fromkeys(
+                str(a["href"]).removeprefix("tel:")
+                for a in soup.select('.contact-card a[href^="tel:"]')
+            )
+        ),
+        inbox_id=int(inbox[1]) if inbox else None,
+        description=_optional_text(soup, "span.comment.more"),
+        photo_urls=photo_urls,
+        photo_date=_photo_date(photo_urls),
+    )
+
+
+def _text(tag: Tag) -> str:
+    return " ".join(tag.get_text().split())
+
+
+def _detail_lines(year_link: Tag) -> list[str]:
+    """The lines after the title and before the description, both of which sellers type freely."""
+    lines: list[str] = []
+    for span in year_link.find_all_next("span"):
+        classes = span.get_attribute_list("class")
+        if "comment" in classes:
+            break
+        if "Tahoma14blacknound" in classes:
+            lines.append(_text(span))
+    return lines
+
+
+def _require(soup: BeautifulSoup, selector: str) -> Tag:
+    tag = soup.select_one(selector)
+    if tag is None:
+        raise AdPageError(f"missing on the page: {selector}")
+    return tag
+
+
+def _optional_text(soup: BeautifulSoup, selector: str) -> str | None:
+    tag = soup.select_one(selector)
+    return (_text(tag) or None) if tag else None
+
+
+def _first_match(pattern: str, lines: list[str]) -> re.Match[str] | None:
+    return next((m for line in lines if (m := re.match(pattern, line))), None)
+
+
+def _int(match: re.Match[str] | None) -> int | None:
+    return int(match[1].replace(",", "")) if match else None
+
+
+def _query_int(query: dict[str, list[str]], name: str) -> int:
+    value = query.get(name, [""])[0]
+    if not value.isdecimal():
+        raise AdPageError(f"{name} is not a number: {value!r}")
+    return int(value)
+
+
+def _fuel(year_link: Tag) -> str | None:
+    """The spec puts fuel between the year and the price. No saved page shows one yet."""
+    after = year_link.next_sibling
+    return (" ".join(str(after).split()).strip(" ,") or None) if after else None
+
+
+def _vehicle_type(soup: BeautifulSoup) -> int | None:
+    link = soup.select_one('a[href*="UDTListCategoria.asp?TipoC="]')
+    return _query_int(parse_qs(urlsplit(str(link["href"])).query), "TipoC") if link else None
+
+
+def _photo_date(photo_urls: tuple[str, ...]) -> date | None:
+    match = re.search(r"/T/(\d{4})/(\d{1,2})/(\d{1,2})/", photo_urls[0]) if photo_urls else None
+    return date(int(match[1]), int(match[2]), int(match[3])) if match else None
