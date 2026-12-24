@@ -52,8 +52,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/html")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
+        if self.path.startswith("/drop"):
+            self.wfile.write(body[:-10])
+            return  # The connection closes before the whole body is sent.
         if "stall" in self.path:
-            self.wfile.write(body[:20])
+            self.wfile.write(body[:-10] if "late" in self.path else body[:20])
             self.wfile.flush()
             site.done.wait(10)
             return
@@ -101,15 +104,16 @@ def test_a_page_that_stalls_halfway_is_a_timeout(
         assert time.monotonic() - started < 4
 
 
-def test_a_403_that_stalls_halfway_still_stops_the_run(
-    site: Site, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("path", ["/stall403?id=", "/latestall403?id=", "/drop403?id="])
+def test_a_403_that_never_finishes_still_stops_the_run(
+    site: Site, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str
 ) -> None:
     monkeypatch.setattr(browser, "TIMEOUT_MS", 1000)
-    monkeypatch.setattr("car_market.crawl.AD_URL", site.url("/stall403?id="))
+    monkeypatch.setattr("car_market.crawl.AD_URL", site.url(path))
     with open_browser(headless=True, args=ONLY_THIS_COMPUTER) as fetch:
         result = crawl(fetch, tmp_path, start=1, count=5, sleep=lambda _: None)
     assert result.stopped == "the site answered 403 at ad 1"
-    assert site.asked == ["/stall403?id=1"]
+    assert site.asked == [f"{path}1"]
 
 
 def test_a_redirect_is_a_miss_and_is_not_followed(

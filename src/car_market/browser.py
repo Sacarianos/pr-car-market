@@ -47,7 +47,8 @@ def open_browser(
                 """Note the status before the body arrives, and never follow a redirect.
                 Playwright doesn't show redirects to `only_the_page`, so this asks Chromium."""
                 nonlocal status
-                status = event.get("responseStatusCode")
+                # A failed or blocked request has no status, and must not erase the one we have.
+                status = event.get("responseStatusCode", status)
                 request = {"requestId": event["requestId"]}
                 with suppress(Error):  # The page can be gone already, after a timeout.
                     if status in REDIRECTS:

@@ -86,10 +86,10 @@ The page has no posting date and no VIN. Trim, color, and engine appear only in 
 4. **Store.** `ads` (first seen, last seen), `price_history`, `dealers`, `runs`.
 5. **Report.** After each run print found, new, changed, gone, and failed.
 
-**Crawl rules:** one request at a time, 2 seconds apart, in a visible browser window that keeps its own
-user agent. No photos or scripts. No disguise to get past a block. Stop at once on a 403. Back off
-on timeouts, 429, and 5xx, and stop after 5 failures in a row. The code enforces these, and only
-the human runs it.
+**Crawl rules:** one request at a time, 2 seconds apart, in a visible browser window that keeps
+its own user agent. No photos or scripts. No disguise to get past a block. Stop at once on a 403.
+Never follow a redirect: count it as a miss. Back off on timeouts, 429, and 5xx, and stop after 5
+failures in a row. The code enforces these, and only the human runs it.
 
 **Gone:** the ad page says it is no longer available. We need a saved removed ad to see how that
 looks. A 403, a timeout, or a page we can't parse never marks an ad as gone. Gone does not mean
