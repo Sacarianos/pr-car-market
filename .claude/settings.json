@@ -14,7 +14,9 @@
       "Bash(git push -f:*)",
       "Bash(rm -rf:*)",
       "Read(**/.env)",
-      "Read(**/.env.local)"
+      "Read(**/.env.local)",
+      "WebFetch(domain:clasificadosonline.com)",
+      "WebFetch(domain:www.clasificadosonline.com)"
     ]
   },
   "hooks": {
