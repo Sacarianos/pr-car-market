@@ -24,7 +24,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     parse.add_argument("folder", type=Path)
     load = commands.add_parser("load", help="load saved ad pages into the database")
     load.add_argument("folder", type=Path, nargs="?", default=Path("data/pages"))
-    load.add_argument("--db", type=Path, default=Path("data/market.db"))
     scrape = commands.add_parser("scrape", help="save ad pages with a browser window, by ad id")
     scrape.add_argument("--start", type=int, required=True, help="first ad id")
     scrape.add_argument("--count", type=int, default=20, help="how many ids to try")
@@ -34,7 +33,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "parse":
         return parse_folder(args.folder)
     if args.command == "load":
-        return load_pages(args.folder, args.db)
+        return load_pages(args.folder)
     if args.command == "scrape":
         if not args.live:
             print("nothing requested: add --live to open the site", file=sys.stderr)
@@ -91,7 +90,9 @@ def parse_folder(folder: Path) -> int:
     return 1 if failed else 0
 
 
-def load_pages(folder: Path, db: Path) -> int:
+def load_pages(folder: Path) -> int:
+    db = Path("data/market.db")
+
     def log(line: str) -> None:
         print(line, file=sys.stderr)
 

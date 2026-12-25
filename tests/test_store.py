@@ -42,6 +42,14 @@ def counts(folder: Path, db: Path) -> tuple[int, int, int, int]:
     return result.new, result.changed, result.unchanged, len(result.failures)
 
 
+@pytest.fixture
+def command_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Where the load command puts its database, in a temp folder instead of the repo."""
+    (tmp_path / "data").mkdir()
+    monkeypatch.chdir(tmp_path)
+    return tmp_path / "data" / "market.db"
+
+
 PRICES = "SELECT ad_id, seen_at, price, price_note FROM price_history ORDER BY ad_id, seen_at"
 SEEN = "SELECT ad_id, first_seen, last_seen, price FROM ads ORDER BY ad_id"
 
@@ -275,11 +283,25 @@ def test_pages_from_the_collector_carry_their_save_time(tmp_path: Path) -> None:
     assert before <= first_seen <= datetime.now(UTC)
 
 
-def test_load_command_prints_the_counts(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_progress_counts_every_page_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("car_market.store.PAGES_BETWEEN_PROGRESS_LINES", 2)
     save(tmp_path / "pages", 10000001, DEALER)
-    command = ["load", str(tmp_path / "pages"), "--db", str(tmp_path / "market.db")]
+    save(tmp_path / "pages", 10000002, PRIVATE)
+    for ad_id in (10000003, 10000004, 10000005):
+        save(tmp_path / "pages", ad_id, b"half a page")
+    lines: list[str] = []
+    load_folder(tmp_path / "pages", tmp_path / "market.db", lines.append)
+    assert lines == ["2 of 5 pages", "4 of 5 pages"]
+
+
+def test_load_command_prints_the_counts(
+    tmp_path: Path, command_db: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    save(tmp_path / "pages", 10000001, DEALER)
+    command = ["load", str(tmp_path / "pages")]
     assert main(command) == 0
     assert "ads: 1 new, 0 changed, 0 unchanged. pages: 0 failed" in capsys.readouterr().err
+    assert rows(command_db, "SELECT ad_id FROM ads") == [(10000001,)]
     save(tmp_path / "pages", 10000003, b"half a page")
     assert main(command) == 1
     printed = capsys.readouterr().err
@@ -287,30 +309,31 @@ def test_load_command_prints_the_counts(tmp_path: Path, capsys: pytest.CaptureFi
     assert "ads: 0 new, 0 changed, 1 unchanged. pages: 1 failed" in printed
 
 
+@pytest.mark.usefixtures("command_db")
 def test_load_command_shows_and_counts_warnings(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     save(tmp_path / "pages", 10000001, DEALER.replace(b"Usado_Small.png", b"mystery.png"))
     save(tmp_path / "pages" / "not_ads", 10000003, b"gone")
-    assert main(["load", str(tmp_path / "pages"), "--db", str(tmp_path / "market.db")]) == 0
+    assert main(["load", str(tmp_path / "pages")]) == 0
     printed = capsys.readouterr().err
     assert "10000001.html.gz: unknown condition badge: mystery.png" in printed
     assert "pages: 0 failed, 1 with warnings, 1 in not_ads left out" in printed
 
 
 def test_load_command_stops_on_an_empty_folder(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, command_db: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert main(["load", str(tmp_path), "--db", str(tmp_path / "market.db")]) == 1
+    assert main(["load", str(tmp_path)]) == 1
     assert "no saved pages" in capsys.readouterr().err
-    assert not (tmp_path / "market.db").exists()
+    assert not command_db.exists()
 
 
 @pytest.mark.parametrize("kind", ["not a database", "other columns"])
 def test_load_command_refuses_a_database_it_does_not_know(
-    kind: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    kind: str, tmp_path: Path, command_db: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    db = tmp_path / "market.db"
+    db = command_db
     if kind == "not a database":
         db.write_text("some notes that are long enough to not look like a database\n" * 20)
     else:
@@ -318,6 +341,6 @@ def test_load_command_refuses_a_database_it_does_not_know(
             connection.execute("CREATE TABLE ads (ad_id INTEGER, colour TEXT)")
     before = db.read_bytes()
     save(tmp_path / "pages", 10000001, DEALER)
-    assert main(["load", str(tmp_path / "pages"), "--db", str(db)]) == 1
+    assert main(["load", str(tmp_path / "pages")]) == 1
     assert "nothing loaded" in capsys.readouterr().err
     assert db.read_bytes() == before

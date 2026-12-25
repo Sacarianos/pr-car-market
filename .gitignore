@@ -17,8 +17,6 @@ htmlcov/
 
 # Scraped data: raw pages hold sellers' names and phones, so never commit them
 data/
-*.db
-*.db-journal
 
 # Agent scratch space
 .scratch/
