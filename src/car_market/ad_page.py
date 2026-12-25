@@ -150,8 +150,11 @@ def _price(text: str, warnings: list[str]) -> tuple[re.Match[str] | None, str | 
     match = re.match(r"\$\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{2})?(?:\s+,(.*))?$", text)
     if match:
         return match, (match[2] or "").strip(" ,") or None
-    if re.match(r"[$\d]", text):  # Someone meant a price. Guessing would put a wrong one in stats.
-        warnings.append(f"price not understood: {text.split(' ,')[0][:40]}")
+    # A `$` or a bare amount means a price. Guessing would put a wrong one in stats. A note can
+    # start with a digit too, like `1 solo dueno` or a phone number.
+    if re.match(r"\$|(?:\d{1,3}(?:[,.]\d{3})+|\d{1,7})(?:[,.]\d{1,2})?(?:\s+,|$)", text):
+        shown = re.sub(r"\d{3}\D{0,2}\d{3}\D{0,2}\d{4}", "[phone]", text.split(" ,")[0])
+        warnings.append(f"price not understood: {shown[:40]}")
         return None, None
     return None, text.strip(" ,") or None
 

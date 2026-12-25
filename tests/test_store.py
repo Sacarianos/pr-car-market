@@ -203,12 +203,13 @@ def test_an_unreadable_price_is_not_a_price_change(tmp_path: Path) -> None:
     assert rows(db, PRICES) == [(10000002, "2026-12-08T12:00:00Z", 7900, None)]
 
 
-def test_a_price_replaced_by_a_note_is_a_change(tmp_path: Path) -> None:
+@pytest.mark.parametrize("note", ["Llame hoy!", "1 solo dueno"])
+def test_a_price_replaced_by_a_note_is_a_change(tmp_path: Path, note: str) -> None:
     pages, db = tmp_path / "pages", tmp_path / "market.db"
-    for day, price in enumerate([b"$7,900", b"Llame hoy!"]):
+    for day, price in enumerate([b"$7,900", note.encode()]):
         save(pages, 10000002, PRIVATE.replace(b"$7,900", price), MONDAY + day * DAY)
         load_folder(pages, db)
-    assert [row[2:] for row in rows(db, PRICES)] == [(7900, None), (None, "Llame hoy!")]
+    assert [row[2:] for row in rows(db, PRICES)] == [(7900, None), (None, note)]
 
 
 def test_an_odd_price_is_not_a_price_change(tmp_path: Path) -> None:
