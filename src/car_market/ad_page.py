@@ -70,7 +70,7 @@ def parse_ad(html: bytes) -> Ad:
     lines = [_text(span) for span in spans]
     warnings: list[str] = []
     condition = _condition(spans, warnings)
-    price = _first_match(r"\$\s*(\d[\d,]*)(?:\.\d+)?(.*)", lines)
+    price = _price(lines[0] if lines else "", warnings)
     mileage = _first_match(r"Millaje - (\d[\d,]*)$", lines)
     # This span also wraps the town.
     transmission = _first_match(r"(?:Transmision )?(Automatica|Standard)\b", lines)
@@ -142,6 +142,16 @@ def _optional_text(soup: BeautifulSoup, selector: str) -> str | None:
 
 def _first_match(pattern: str, lines: list[str]) -> re.Match[str] | None:
     return next((m for line in lines if (m := re.match(pattern, line))), None)
+
+
+def _price(text: str, warnings: list[str]) -> re.Match[str] | None:
+    """The amount and the seller's note. The price always comes right after the year."""
+    amount = r"\$\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{2})?(?![.,]?\d)(.*)"
+    match = re.match(amount, text)
+    # A leading comma means nothing was written before the note.
+    if match is None and text and not text.startswith(","):
+        warnings.append(f"price not understood: {text.strip(' ,')[:40]}")
+    return match
 
 
 def _optional_int(match: re.Match[str] | None, name: str, warnings: list[str]) -> int | None:

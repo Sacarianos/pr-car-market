@@ -59,7 +59,7 @@ says nothing about commercial use and sets no crawl delay.
 | `title` | text | `span.Tahoma14blacknound > strong` |
 | `make_id`, `model_id`, `year` | int | query of `a[href*="UDTListMarcaModeloY.asp"]` |
 | `make`, `model` | text | `a[href*="UDTransListingADV.asp?Modelo="]`, `RAM - 1500` |
-| `price`, `price_note` | int or null, text or null | `$43,992 , Liquidación`, after the year. The note is free text the seller types. |
+| `price`, `price_note` | int or null, text or null | `$43,992 , Liquidación`, right after the year. The note is free text the seller types. Any other form, such as `$7.900`, is null with a warning. |
 | `mileage` | int or null | `Millaje - 64237` |
 | `transmission` | text or null | `Transmision Automatica` or `Standard` |
 | `fuel` | text or null | between year and price, `Hibrido`, confirmed on a saved page. Blank on most ads. |

@@ -203,6 +203,14 @@ def test_an_unreadable_price_is_not_a_price_change(tmp_path: Path) -> None:
     assert rows(db, PRICES) == [(10000002, "2026-12-08T12:00:00Z", 7900, None)]
 
 
+def test_an_odd_price_is_not_a_price_change(tmp_path: Path) -> None:
+    pages, db = tmp_path / "pages", tmp_path / "market.db"
+    for day, price in enumerate([b"$7,900", b"$7.900", b"7,900", b"$ call", b"$7,900"]):
+        save(pages, 10000002, PRIVATE.replace(b"$7,900", price), MONDAY + day * DAY)
+        load_folder(pages, db)
+    assert rows(db, PRICES) == [(10000002, "2026-12-07T12:00:00Z", 7900, None)]
+
+
 def test_a_failed_page_is_tried_again(tmp_path: Path) -> None:
     db = tmp_path / "market.db"
     save(tmp_path / "pages", 10000002, b"half a page")
