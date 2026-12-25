@@ -140,6 +140,51 @@ def test_a_badge_in_nested_spans_counts_once() -> None:
     assert (ad.condition, ad.warnings) == ("Nuevo", ())
 
 
+HUGE = b"9" * 5000  # Too long for SQLite, and for int() itself.
+
+
+@pytest.mark.parametrize(
+    ("good", "bad", "field"),
+    [
+        (b"$7,900", b"$" + HUGE, "price"),
+        (b"Millaje - 81000", b"Millaje - " + HUGE, "mileage"),
+        (b"TipoC=1", b"TipoC=" + HUGE, "vehicle_type_id"),
+        (b"7002, 4)", HUGE + b", 4)", "inbox_id"),
+    ],
+)
+def test_an_absurdly_long_number_is_null_with_a_warning(
+    good: bytes, bad: bytes, field: str
+) -> None:
+    page = load("ad_private")
+    assert good in page
+    ad = parse_ad(page.replace(good, bad))
+    assert getattr(ad, field) is None
+    assert ad.warnings == (f"{field} has 5000 digits",)
+
+
+@pytest.mark.parametrize(
+    ("good", "bad"),
+    [
+        (b"AddDataLog(1, 10000002, 0", b"AddDataLog(1, " + HUGE + b", 0"),
+        (b"AddDataLog(1, 10000002, 0", b"AddDataLog(1, 10000002, " + HUGE),
+        (b"Marca=49", b"Marca=" + HUGE),
+    ],
+)
+def test_an_absurdly_long_required_number_is_an_error(good: bytes, bad: bytes) -> None:
+    page = load("ad_private")
+    assert good in page
+    with pytest.raises(AdPageError, match="has 5000 digits"):
+        parse_ad(page.replace(good, bad))
+
+
+def test_a_broken_year_link_is_an_error() -> None:
+    page = load("ad_private")
+    good = b'href="/UDTListMarcaModeloY.asp'
+    assert good in page
+    with pytest.raises(AdPageError, match="broken year link"):
+        parse_ad(page.replace(good, b'href="http://[x/UDTListMarcaModeloY.asp'))
+
+
 def test_description_never_fills_a_missing_field() -> None:
     page = (
         load("ad_private")

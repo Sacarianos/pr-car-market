@@ -3,6 +3,7 @@
 import argparse
 import csv
 import gzip
+import sqlite3
 import sys
 import time
 from collections.abc import Sequence
@@ -12,6 +13,7 @@ from pathlib import Path
 from car_market import __version__
 from car_market.ad_page import Ad, AdPageError, parse_ad
 from car_market.crawl import crawl
+from car_market.store import StoreError, find_pages, load_folder
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -20,6 +22,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command")
     parse = commands.add_parser("parse", help="print saved ad pages as CSV")
     parse.add_argument("folder", type=Path)
+    load = commands.add_parser("load", help="load saved ad pages into the database")
+    load.add_argument("folder", type=Path, nargs="?", default=Path("data/pages"))
     scrape = commands.add_parser("scrape", help="save ad pages with a browser window, by ad id")
     scrape.add_argument("--start", type=int, required=True, help="first ad id")
     scrape.add_argument("--count", type=int, default=20, help="how many ids to try")
@@ -28,6 +32,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "parse":
         return parse_folder(args.folder)
+    if args.command == "load":
+        return load_pages(args.folder)
     if args.command == "scrape":
         if not args.live:
             print("nothing requested: add --live to open the site", file=sys.stderr)
@@ -82,3 +88,27 @@ def parse_folder(folder: Path) -> int:
         writer.writerow(asdict(ad) | lists)
     print(f"{len(pages) - failed} parsed, {failed} failed, {warned} with warnings", file=sys.stderr)
     return 1 if failed else 0
+
+
+def load_pages(folder: Path) -> int:
+    db = Path("data/market.db")
+
+    def log(line: str) -> None:
+        print(line, file=sys.stderr)
+
+    if not find_pages(folder):
+        log(f"no saved pages in {folder}")
+        return 1
+    try:
+        result = load_folder(folder, db, log)
+    except (StoreError, sqlite3.Error) as error:
+        log(f"nothing loaded: {db}: {error}")
+        return 1
+    for line in [*result.warnings, *result.failures]:
+        log(line)
+    log(
+        f"ads: {result.new} new, {result.changed} changed, {result.unchanged} unchanged. "
+        f"pages: {len(result.failures)} failed, {result.warned} with warnings, "
+        f"{result.set_aside} in not_ads left out"
+    )
+    return 1 if result.failures else 0
