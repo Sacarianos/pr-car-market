@@ -70,7 +70,7 @@ def parse_ad(html: bytes) -> Ad:
     lines = [_text(span) for span in spans]
     warnings: list[str] = []
     condition = _condition(spans, warnings)
-    price = _price(lines[0] if lines else "", warnings)
+    price, price_note = _price(lines[0] if lines else "", warnings)
     mileage = _first_match(r"Millaje - (\d[\d,]*)$", lines)
     # This span also wraps the town.
     transmission = _first_match(r"(?:Transmision )?(Automatica|Standard)\b", lines)
@@ -89,7 +89,7 @@ def parse_ad(html: bytes) -> Ad:
         model=model,
         year=_query_int(query, "FromYear"),
         price=_optional_int(price, "price", warnings),
-        price_note=(price[2].strip(" ,") or None) if price else None,
+        price_note=price_note,
         mileage=_optional_int(mileage, "mileage", warnings),
         transmission=transmission[1] if transmission else None,
         fuel=_fuel(year_link),
@@ -144,14 +144,16 @@ def _first_match(pattern: str, lines: list[str]) -> re.Match[str] | None:
     return next((m for line in lines if (m := re.match(pattern, line))), None)
 
 
-def _price(text: str, warnings: list[str]) -> re.Match[str] | None:
-    """The amount and the seller's note. The price always comes right after the year."""
-    amount = r"\$\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{2})?(?![.,]?\d)(.*)"
-    match = re.match(amount, text)
-    # A leading comma means nothing was written before the note.
-    if match is None and text and not text.startswith(","):
-        warnings.append(f"price not understood: {text.strip(' ,')[:40]}")
-    return match
+def _price(text: str, warnings: list[str]) -> tuple[re.Match[str] | None, str | None]:
+    """The amount and the seller's note, from the text right after the year. The site writes
+    `$12,345 , note`, or only the note when the ad has no price."""
+    match = re.match(r"\$\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{2})?(?:\s+,(.*))?$", text)
+    if match:
+        return match, (match[2] or "").strip(" ,") or None
+    if re.match(r"[$\d]", text):  # Someone meant a price. Guessing would put a wrong one in stats.
+        warnings.append(f"price not understood: {text.split(' ,')[0][:40]}")
+        return None, None
+    return None, text.strip(" ,") or None
 
 
 def _optional_int(match: re.Match[str] | None, name: str, warnings: list[str]) -> int | None:

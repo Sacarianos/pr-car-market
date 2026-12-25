@@ -141,7 +141,11 @@ def test_a_badge_in_nested_spans_counts_once() -> None:
 
 
 @pytest.mark.parametrize(
-    "price", [b"$ call", b"$7.900", b"$7,90", b"$7,9000", b"$7900.5", b"$", b"7,900", b"Llame"]
+    "price",
+    [
+        *(b"$ call", b"$7.900", b"$7,90", b"$7,9000", b"$7900.5", b"$", b"7,900", b"$7,900,"),
+        *(b"$7 900", b"$7, 900", b"$7'900", b"$7K", b"$7 mil", b"$7-900", b"$7,900 o mejor oferta"),
+    ],
 )
 def test_an_odd_price_is_null_with_a_warning(price: bytes) -> None:
     ad = parse_ad(load("ad_private").replace(b"$7,900", price))
@@ -164,9 +168,18 @@ def test_a_clean_price_is_read_without_a_warning(text: bytes, price: int, note: 
     assert (ad.price, ad.price_note, ad.warnings) == (price, note, ())
 
 
-def test_no_price_at_all_is_null_without_a_warning() -> None:
-    ad = parse_ad(load("ad_private").replace(b"$7,900", b""))
-    assert (ad.price, ad.warnings) == (None, ())
+@pytest.mark.parametrize(
+    ("text", "note"),
+    [(b"", None), (b"Llame hoy!", "Llame hoy!"), (b"Precio 7,900", "Precio 7,900")],
+)
+def test_an_ad_without_a_price_has_only_the_note(text: bytes, note: str | None) -> None:
+    ad = parse_ad(load("ad_private").replace(b"$7,900", text))
+    assert (ad.price, ad.price_note, ad.warnings) == (None, note, ())
+
+
+def test_the_price_warning_leaves_out_the_note() -> None:
+    ad = parse_ad(load("ad_private").replace(b"$7,900", b"$ call , 787-555-0100"))
+    assert ad.warnings == ("price not understood: $ call",)
 
 
 HUGE = b"9" * 5000  # Too long for SQLite, and for int() itself.
