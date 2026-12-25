@@ -140,6 +140,66 @@ def test_a_badge_in_nested_spans_counts_once() -> None:
     assert (ad.condition, ad.warnings) == ("Nuevo", ())
 
 
+@pytest.mark.parametrize(
+    "price",
+    [
+        *(b"$ call", b"$7.900", b"$7,90", b"$7,9000", b"$7900.5", b"$", b"7,900", b"$7,900,"),
+        *(b"$7 900", b"$7, 900", b"$7'900", b"$7K", b"$7 mil", b"$7-900", b"$7,900 o mejor oferta"),
+    ],
+)
+def test_an_odd_price_is_null_with_a_warning(price: bytes) -> None:
+    ad = parse_ad(load("ad_private").replace(b"$7,900", price))
+    assert (ad.price, ad.price_note) == (None, None)
+    assert ad.warnings == (f"price not understood: {price.decode()}",)
+
+
+@pytest.mark.parametrize(
+    ("text", "price", "note"),
+    [
+        (b"$7900", 7900, None),
+        (b"$7,900.00", 7900, None),
+        (b"$1,234,567", 1234567, None),
+        (b"$419 , 787-555-0100", 419, "787-555-0100"),
+        (b"$7,900 , $500 pronto", 7900, "$500 pronto"),
+    ],
+)
+def test_a_clean_price_is_read_without_a_warning(text: bytes, price: int, note: str | None) -> None:
+    ad = parse_ad(load("ad_private").replace(b"$7,900", text))
+    assert (ad.price, ad.price_note, ad.warnings) == (price, note, ())
+
+
+@pytest.mark.parametrize(
+    ("text", "note"),
+    [
+        *((b"", None), (b"Llame hoy!", "Llame hoy!"), (b"Precio 7,900", "Precio 7,900")),
+        *((b"1 solo dueno", "1 solo dueno"), (b"4x4 como nuevo", "4x4 como nuevo")),
+        *((b"787-555-0100", "787-555-0100"), (b"787.555.0100", "787.555.0100")),
+        *((b"7875550100", "7875550100"), (b"2 llaves , 4x4", "2 llaves , 4x4")),
+    ],
+)
+def test_an_ad_without_a_price_has_only_the_note(text: bytes, note: str | None) -> None:
+    ad = parse_ad(load("ad_private").replace(b"$7,900", text))
+    assert (ad.price, ad.price_note, ad.warnings) == (None, note, ())
+
+
+@pytest.mark.parametrize(
+    ("text", "shown"),
+    [
+        (b"$ call , 787-555-0100", "$ call"),
+        (b"7,900 , 787-555-0100", "7,900"),
+        (b"$ call 787-555-0100", "$ call [phone]"),
+        (b"$7,900, (787) 555-0100", "$7,900, ([phone]"),
+        (
+            b"$ call me any day after work at 787-555-0100",
+            "$ call me any day after work at [phone]",
+        ),
+    ],
+)
+def test_the_price_warning_leaves_out_the_note_and_phones(text: bytes, shown: str) -> None:
+    ad = parse_ad(load("ad_private").replace(b"$7,900", text))
+    assert (ad.price, ad.warnings) == (None, (f"price not understood: {shown}",))
+
+
 HUGE = b"9" * 5000  # Too long for SQLite, and for int() itself.
 
 

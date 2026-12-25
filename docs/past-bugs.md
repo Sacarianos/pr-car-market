@@ -30,3 +30,5 @@ These cost real time in an earlier data pipeline and apply here too.
   Match known values and warn on anything else. PR #17.
 - One page with an absurdly long number or a broken link stopped the whole load without naming the
   page. Catch any parser crash per page, name the page, and load the rest. PR #19.
+- `$7.900` was read as 7 and `$ call` as no price, with no warning, so both looked like price
+  changes. Match the whole expected form, and warn on anything else. PR #20.
