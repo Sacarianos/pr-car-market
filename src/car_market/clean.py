@@ -27,7 +27,8 @@ HIGHEST_MILEAGE = 500_000
 HIGHEST_MILEAGE_A_YEAR = 40_000
 
 STOCK_NUMBER = (
-    r"(?<!\bin\s)(?<!\ben\s)\bstock[\s:#]*(?:(?:number|no)\b\.?)?[\s:#]*"
+    r"(?<!\bin\s)(?<!\ben\s)\bstock"
+    r"(?:(?:\s*(?:[#:]|(?:number|no)\b\.?))+\s*|\s+(?=[a-z][\w-]*\d{5}))"  # Marked, or like T12345.
     r"(?!(?:19|20)\d\d(?!-?\w))"  # A year.
     r"(?!(?:1[-.\s]?)?\d{3}[-.\s]?\d{3}[-.\s]?\d{4}(?!-?\w))"  # A phone.
     r"(?=[\w-]*\d)(\w+(?:-\w+)*)(?!-?\w|[.,]\d)"

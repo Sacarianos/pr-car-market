@@ -225,6 +225,11 @@ def test_the_same_stock_number_is_a_repeat(tmp_path: Path, text: str, repeat: bo
         *((text, text, False) for text in ("in stock 787-555-1234", "Stock: 787-555-1234")),
         *((text, text, False) for text in ("Stock 787 555 1234", "Stock 7875551234")),
         *((text, text, False) for text in ("Stock 787.555.1234", "Stock 50,000 millas")),
+        *((text, text, False) for text in ("Stock: 787 555 1234", "Stock: 50,000 millas")),
+        *((text, text, False) for text in ("Todo stock 50000 millas", "motor stock 4 cilindros")),
+        *((text, text, False) for text in ("Stock 4 puertas", "Stock 4x4", "stock 100% original")),
+        *((text, text, False) for text in ("motor stock V6", "Stock F150", "Stock RAM1500")),
+        *((text, text, True) for text in ("Stock #50123", "Stock No. 50123", "Stock Number 50123")),
     ],
 )
 def test_only_a_whole_stock_number_links_two_ads(
