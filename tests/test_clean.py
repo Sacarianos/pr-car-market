@@ -203,6 +203,8 @@ def test_ads_without_a_phone_do_not_match_each_other(tmp_path: Path, phones: str
     [
         *(("Stock: T1234567. Llame", True), ("stock # t1234567", True), ("Stock T1234567", True)),
         *(("Stock #: T1234567", True), ("Stock No. T1234567", True), ("Stock: T7654321", False)),
+        *(("Stock No: T1234567", True), ("Stock No T1234567", True)),
+        *(("Stock Number: T1234567", True), ("Stock: T1234567-2", False)),
         *(("in stock now", False), ("en stock, T1234567", False)),
     ],
 )
@@ -210,6 +212,26 @@ def test_the_same_stock_number_is_a_repeat(tmp_path: Path, text: str, repeat: bo
     ad = SAME | {"phones": "[]"}
     found = reasons(tmp_path, ad | {"description": text}, ad | {"description": "STOCK#T1234567"})
     assert found == [{Reason.REPEAT} if repeat else set(), set()]
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "repeat"),
+    [
+        ("Stock: T-1234567", "stock # t-1234567.", True),
+        ("Stock: 24-1234", "Stock: 24-1234", True),
+        ("Stock: 24-1234", "Stock: 24-5678", False),
+        ("Stock: 2018-1234", "Stock: 2018-1234", True),
+        *((text, text, False) for text in ("en stock 2018 Toyota", "In stock 4x4", "Stock: 2018")),
+        *((text, text, False) for text in ("in stock 787-555-1234", "Stock: 787-555-1234")),
+        *((text, text, False) for text in ("Stock 787 555 1234", "Stock 7875551234")),
+        *((text, text, False) for text in ("Stock 787.555.1234", "Stock 50,000 millas")),
+    ],
+)
+def test_only_a_whole_stock_number_links_two_ads(
+    tmp_path: Path, first: str, second: str, repeat: bool
+) -> None:
+    ads = [SAME | {"phones": "[]", "description": text} for text in (first, second)]
+    assert reasons(tmp_path, *ads) == [{Reason.REPEAT} if repeat else set(), set()]
 
 
 def test_a_car_with_no_condition_is_not_called_used(tmp_path: Path) -> None:

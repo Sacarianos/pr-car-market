@@ -26,7 +26,12 @@ REAL_MILEAGE = 1_000
 HIGHEST_MILEAGE = 500_000
 HIGHEST_MILEAGE_A_YEAR = 40_000
 
-STOCK_NUMBER = r"\bstock\s*(?:no\.|#)?\s*:?\s*#?\s*(\w*\d\w*)"
+STOCK_NUMBER = (
+    r"(?<!\bin\s)(?<!\ben\s)\bstock[\s:#]*(?:(?:number|no)\b\.?)?[\s:#]*"
+    r"(?!(?:19|20)\d\d(?!-?\w))"  # A year.
+    r"(?!(?:1[-.\s]?)?\d{3}[-.\s]?\d{3}[-.\s]?\d{4}(?!-?\w))"  # A phone.
+    r"(?=[\w-]*\d)(\w+(?:-\w+)*)(?!-?\w|[.,]\d)"
+)
 
 
 class Reason(StrEnum):

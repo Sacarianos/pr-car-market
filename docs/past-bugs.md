@@ -32,3 +32,5 @@ These cost real time in an earlier data pipeline and apply here too.
   page. Catch any parser crash per page, name the page, and load the rest. PR #19.
 - `$7.900` was read as 7 and `$ call` as no price, with no warning, so both looked like price
   changes. Match the whole expected form, and warn on anything else. PR #20.
+- "en stock 2018" was read as stock number 2018 and `24-1234` as 24, so different cars could look like
+  repeats. Match the whole number, and reject years and phones. Issue #9.
