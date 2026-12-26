@@ -14,6 +14,8 @@ build/
 htmlcov/
 .pytest_cache/
 .ruff_cache/
+.ipynb_checkpoints/
+notebooks/*.html
 
 # Scraped data: raw pages hold sellers' names and phones, so never commit them
 data/

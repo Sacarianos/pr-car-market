@@ -2,15 +2,13 @@
 
 import json
 import re
-import sqlite3
 from collections import defaultdict
-from contextlib import closing
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from statistics import median
 
-from car_market.store import check_columns
+from car_market.store import read_only
 
 # The site's ids. It has one for hybrids too, but no saved ad shows which.
 CAR_TYPES = {1, 5, 12, 13, 15, 26}  # Cars, sport, pickups, SUVs, vans, electric.
@@ -92,8 +90,7 @@ class CleanAd(SavedAd):
 def clean_ads(db: Path) -> list[CleanAd]:
     """Every saved ad, oldest id first, with the reasons to leave it out."""
     columns = ", ".join(SavedAd.__dataclass_fields__)
-    with closing(sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True)) as connection:
-        check_columns(connection)
+    with read_only(db) as connection:
         rows = connection.execute(f"SELECT {columns} FROM ads ORDER BY ad_id").fetchall()
     ads = [SavedAd(*row) for row in rows]
 

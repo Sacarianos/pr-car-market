@@ -5,8 +5,8 @@ import json
 import re
 import sqlite3
 import zlib
-from collections.abc import Callable
-from contextlib import closing
+from collections.abc import Callable, Generator
+from contextlib import closing, contextmanager
 from dataclasses import dataclass, field, fields
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -188,6 +188,14 @@ def _load_page(
     if before is None:
         return "new", ad.warnings
     return "unchanged" if before[1:] == values else "changed", ad.warnings
+
+
+@contextmanager
+def read_only(db: Path) -> Generator[sqlite3.Connection]:
+    """Open a database this version can read, without being able to change it."""
+    with closing(sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True)) as connection:
+        check_columns(connection)
+        yield connection
 
 
 def check_columns(connection: sqlite3.Connection) -> None:

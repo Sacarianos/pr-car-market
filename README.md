@@ -17,6 +17,16 @@ uvx pre-commit install
 make check
 ```
 
+## Look at the data
+
+```bash
+uv run car-market load   # saved pages into data/market.db
+make notebook            # tables and charts, in the browser
+```
+
+`make notebook` saves the notebook without its results. If another editor saves them, `make check`
+fails, because this repo is public.
+
 ## Protect `main`
 
 Do this once, after the first push. On GitHub: **Settings > Rules > Rulesets > New branch

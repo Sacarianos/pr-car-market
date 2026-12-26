@@ -1,5 +1,5 @@
 # One source of truth: CI runs `make check`, nothing else.
-.PHONY: check format format-check lint typecheck test secrets audit
+.PHONY: check format format-check lint typecheck test secrets audit notebook
 
 check: format-check lint typecheck test secrets audit
 	@echo "make check: all passed"
@@ -28,3 +28,8 @@ secrets:
 # download in `test`, which does nothing once it is installed.
 audit:
 	uv run pip-audit --skip-editable --progress-spinner off
+
+# Saves the notebook without its results. The repo is public.
+notebook:
+	@test -f data/market.db || { echo "no data/market.db: run uv run car-market load first"; exit 1; }
+	uv run jupyter lab --config=notebooks/jupyter_config.py notebooks/market.ipynb
