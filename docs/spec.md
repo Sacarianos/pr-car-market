@@ -115,13 +115,20 @@ store them. All scraped data, saved pages included, stays local in `data/`, whic
 
 Every ad found is saved. These rules only decide what the analysis counts.
 
-- **Never guess a correction.** Flag a suspicious price or mileage and leave it out of the price
-  math. The original value stays as written.
+- **Never guess a correction.** The original value stays as written. A suspicious price is left out
+  of price math. A suspicious mileage is left out only where mileage matters, because the price of
+  that ad is usually fine and over 20% of used ads have no usable mileage.
+- **Suspicious price:** under $500, over $1,000,000, or under a third or over four times the middle
+  price of similar cars. Similar means the same model within two years, at least five of them.
+- **Suspicious mileage:** a car not marked new with none or zero, or with under 1,000 miles when it
+  is two or more model years old. Any car over 500,000 miles, or over 40,000 for each year of age.
 - **Count likely duplicates once:** same make, model, year, and exact mileage, plus the same phone
-  or stock number. New cars with no mileage don't match on that basis.
-- **Vehicle types:** cars, pickups, SUVs, vans, sport cars, hybrids, and electrics. The ids for
-  the last three are not known yet.
-- **Say what was left out:** show how many ads each rule removed.
+  or stock number. The newest ad stays. Only from 1,000 miles up, because dealers put the same 0, 5
+  or 10 on many different new cars.
+- **Vehicle types:** cars (1), pickups (12), SUVs (13), vans (15), sport cars (5), and electrics
+  (26). Hybrids count too, but no saved ad shows their id yet. A type we haven't seen is left out
+  and counted on its own line.
+- **Say what was left out:** `car-market report` shows how many ads each rule removed.
 
 ## Analysis
 

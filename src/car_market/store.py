@@ -104,7 +104,7 @@ def load_folder(
         connection.execute("BEGIN IMMEDIATE")  # Closing without a COMMIT undoes everything.
         for table in SCHEMA:
             connection.execute(table)
-        _check_columns(connection)
+        check_columns(connection)
         for done, (saved_at, ad_id, path) in enumerate(sorted(found), start=1):
             try:
                 outcome, warnings = _load_page(connection, saved_at, ad_id, path)
@@ -190,7 +190,7 @@ def _load_page(
     return "unchanged" if before[1:] == values else "changed", ad.warnings
 
 
-def _check_columns(connection: sqlite3.Connection) -> None:
+def check_columns(connection: sqlite3.Connection) -> None:
     """A database from another version of the parser would mix old and new meanings."""
     columns = [row[1] for row in connection.execute("PRAGMA table_info(ads)")]
     if columns != [*AD_COLUMNS, "first_seen", "last_seen"]:

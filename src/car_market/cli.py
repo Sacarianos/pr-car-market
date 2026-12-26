@@ -12,8 +12,11 @@ from pathlib import Path
 
 from car_market import __version__
 from car_market.ad_page import Ad, AdPageError, parse_ad
+from car_market.clean import clean_ads, summary
 from car_market.crawl import crawl
 from car_market.store import StoreError, find_pages, load_folder
+
+DATABASE = Path("data/market.db")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -24,6 +27,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parse.add_argument("folder", type=Path)
     load = commands.add_parser("load", help="load saved ad pages into the database")
     load.add_argument("folder", type=Path, nargs="?", default=Path("data/pages"))
+    commands.add_parser("report", help="show how many ads the analysis counts, and why not all")
     scrape = commands.add_parser("scrape", help="save ad pages with a browser window, by ad id")
     scrape.add_argument("--start", type=int, required=True, help="first ad id")
     scrape.add_argument("--count", type=int, default=20, help="how many ids to try")
@@ -34,6 +38,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return parse_folder(args.folder)
     if args.command == "load":
         return load_pages(args.folder)
+    if args.command == "report":
+        return report()
     if args.command == "scrape":
         if not args.live:
             print("nothing requested: add --live to open the site", file=sys.stderr)
@@ -91,8 +97,6 @@ def parse_folder(folder: Path) -> int:
 
 
 def load_pages(folder: Path) -> int:
-    db = Path("data/market.db")
-
     def log(line: str) -> None:
         print(line, file=sys.stderr)
 
@@ -100,9 +104,9 @@ def load_pages(folder: Path) -> int:
         log(f"no saved pages in {folder}")
         return 1
     try:
-        result = load_folder(folder, db, log)
+        result = load_folder(folder, DATABASE, log)
     except (StoreError, sqlite3.Error) as error:
-        log(f"nothing loaded: {db}: {error}")
+        log(f"nothing loaded: {DATABASE}: {error}")
         return 1
     for line in [*result.warnings, *result.failures]:
         log(line)
@@ -112,3 +116,15 @@ def load_pages(folder: Path) -> int:
         f"{result.set_aside} in not_ads left out"
     )
     return 1 if result.failures else 0
+
+
+def report() -> int:
+    if not DATABASE.exists():
+        print(f"no database at {DATABASE}: run car-market load first", file=sys.stderr)
+        return 1
+    try:
+        print(summary(clean_ads(DATABASE)))
+    except (StoreError, sqlite3.Error) as error:
+        print(f"no report: {DATABASE}: {error}", file=sys.stderr)
+        return 1
+    return 0
