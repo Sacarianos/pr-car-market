@@ -33,4 +33,4 @@ These cost real time in an earlier data pipeline and apply here too.
 - `$7.900` was read as 7 and `$ call` as no price, with no warning, so both looked like price
   changes. Match the whole expected form, and warn on anything else. PR #20.
 - "en stock 2018" and "todo stock 50000 millas" were read as stock numbers, so different cars could
-  look like repeats. Accept only a marked number or one shaped like T1234567. Issue #9.
+  look like repeats. Accept only a marked number or one shaped like T1234567. PR #21.
