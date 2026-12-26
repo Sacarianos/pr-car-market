@@ -163,7 +163,7 @@ def _repeats(ads: list[SavedAd]) -> set[int]:
             cars[ad.make_id, ad.model_id, ad.year, ad.mileage].append(ad)
     repeats: set[int] = set()
     for group in cars.values():
-        sellers: list[tuple[set[str], set[int]]] = []  # Phones and stock numbers, and their ads.
+        sellers: list[tuple[set[str], set[int]]] = []  # What names them, and their ads.
         for ad in group:
             marks, ids = _marks(ad), {ad.ad_id}
             linked = [seller for seller in sellers if seller[0] & marks]
@@ -179,7 +179,8 @@ def _repeats(ads: list[SavedAd]) -> set[int]:
 def _marks(ad: SavedAd) -> set[str]:
     phones = {f"phone {phone}" for phone in json.loads(ad.phones) if phone}
     stock = re.findall(STOCK_NUMBER, ad.description or "", re.IGNORECASE)
-    return phones | {f"stock {number.upper()}" for number in stock}
+    dealer = {f"dealer {ad.dealer_id}"} if ad.dealer_id else set[str]()  # 0 is a private seller.
+    return phones | dealer | {f"stock {number.upper()}" for number in stock}
 
 
 def summary(ads: list[CleanAd]) -> str:

@@ -192,6 +192,17 @@ def test_a_different_car_or_seller_is_not_a_repeat(tmp_path: Path, other: dict[s
     assert reasons(tmp_path, SAME, SAME | other) == [set(), set()]
 
 
+@pytest.mark.parametrize(
+    ("dealers", "repeat"), [((7, 7), True), ((7, 8), False), ((0, 0), False), ((7, 0), False)]
+)
+def test_the_same_dealer_is_the_same_seller(
+    tmp_path: Path, dealers: tuple[int, int], repeat: bool
+) -> None:
+    """Dealer 0 is every private seller, so it matches nobody."""
+    ads = [SAME | {"phones": "[]", "dealer_id": dealer} for dealer in dealers]
+    assert reasons(tmp_path, *ads) == [{Reason.REPEAT} if repeat else set(), set()]
+
+
 @pytest.mark.parametrize("phones", ["[]", '[""]'])
 def test_ads_without_a_phone_do_not_match_each_other(tmp_path: Path, phones: str) -> None:
     ad = SAME | {"phones": phones}
