@@ -58,8 +58,8 @@ class SellerPrices:
     year: int | None  # None when all years are together.
     dealer: PriceRange
     private: PriceRange
-    dealer_year: int | None
-    private_year: int | None
+    dealer_year: float | None
+    private_year: float | None
 
 
 def count_models(ads: Iterable[CleanAd]) -> list[ModelCount]:
@@ -143,5 +143,5 @@ def _prices(ads: list[CleanAd]) -> list[int]:
     return [ad.price for ad in ads if ad.price is not None]
 
 
-def _middle_year(ads: list[CleanAd]) -> int | None:
-    return int(median(ad.year for ad in ads)) if ads else None
+def _middle_year(ads: list[CleanAd]) -> float | None:
+    return median(ad.year for ad in ads) if ads else None

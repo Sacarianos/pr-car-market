@@ -107,3 +107,8 @@ def test_missing_refuses_an_old_database(tmp_path: Path) -> None:
         connection.execute("CREATE TABLE ads (ad_id INTEGER)")
     with pytest.raises(StoreError):
         missing(tmp_path / "old.db")
+
+
+def test_a_middle_year_between_two_years_is_not_rounded(tmp_path: Path) -> None:
+    (row,) = seller_prices(ads(tmp_path, {"year": 2018}, {"year": 2019}))
+    assert row.private_year == 2018.5
