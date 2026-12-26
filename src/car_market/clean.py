@@ -26,6 +26,8 @@ REAL_MILEAGE = 1_000
 HIGHEST_MILEAGE = 500_000
 HIGHEST_MILEAGE_A_YEAR = 40_000
 
+STOCK_NUMBER = r"\bstock\s*(?:no\.|#)?\s*:?\s*#?\s*(\w*\d\w*)"
+
 
 class Reason(StrEnum):
     NOT_A_CAR = "not a car"
@@ -33,7 +35,7 @@ class Reason(StrEnum):
     REPEAT = "repeat of another ad"
     NO_PRICE = "no price"
     PRICE = "price looks wrong"
-    NO_MILEAGE = "used with no mileage"
+    NO_MILEAGE = "no mileage, and not marked new"
     LOW_MILEAGE = "mileage too low for its age"
     HIGH_MILEAGE = "mileage too high for its age"
 
@@ -170,7 +172,7 @@ def _repeats(ads: list[SavedAd]) -> set[int]:
 
 def _marks(ad: SavedAd) -> set[str]:
     phones = {f"phone {phone}" for phone in json.loads(ad.phones) if phone}
-    stock = re.findall(r"\bstock\s*[:#]\s*#?\s*(\w*\d\w*)", ad.description or "", re.IGNORECASE)
+    stock = re.findall(STOCK_NUMBER, ad.description or "", re.IGNORECASE)
     return phones | {f"stock {number.upper()}" for number in stock}
 
 

@@ -120,8 +120,8 @@ Every ad found is saved. These rules only decide what the analysis counts.
   that ad is usually fine and over 20% of used ads have no usable mileage.
 - **Suspicious price:** under $500, over $1,000,000, or under a third or over four times the middle
   price of similar cars. Similar means the same model within two years, at least five of them.
-- **Suspicious mileage:** a used car with none or zero, or with under 1,000 miles when it is two or
-  more model years old. Any car over 500,000 miles, or over 40,000 for each year of age.
+- **Suspicious mileage:** a car not marked new with none or zero, or with under 1,000 miles when it
+  is two or more model years old. Any car over 500,000 miles, or over 40,000 for each year of age.
 - **Count likely duplicates once:** same make, model, year, and exact mileage, plus the same phone
   or stock number. The newest ad stays. Only from 1,000 miles up, because dealers put the same 0, 5
   or 10 on many different new cars.

@@ -198,17 +198,25 @@ def test_ads_without_a_phone_do_not_match_each_other(tmp_path: Path, phones: str
     assert reasons(tmp_path, ad, ad) == [set(), set()]
 
 
-def test_the_same_stock_number_is_a_repeat(tmp_path: Path) -> None:
-    ads = [
-        SAME | {"phones": "[]", "description": text}
-        for text in (
-            "Stock: T1234567. Llame",
-            "stock # t1234567",
-            "Stock: T7654321",
-            "in stock now",
-        )
-    ]
-    assert reasons(tmp_path, *ads) == [{Reason.REPEAT}, set(), set(), set()]
+@pytest.mark.parametrize(
+    ("text", "repeat"),
+    [
+        *(("Stock: T1234567. Llame", True), ("stock # t1234567", True), ("Stock T1234567", True)),
+        *(("Stock #: T1234567", True), ("Stock No. T1234567", True), ("Stock: T7654321", False)),
+        *(("in stock now", False), ("en stock, T1234567", False)),
+    ],
+)
+def test_the_same_stock_number_is_a_repeat(tmp_path: Path, text: str, repeat: bool) -> None:
+    ad = SAME | {"phones": "[]"}
+    found = reasons(tmp_path, ad | {"description": text}, ad | {"description": "STOCK#T1234567"})
+    assert found == [{Reason.REPEAT} if repeat else set(), set()]
+
+
+def test_a_car_with_no_condition_is_not_called_used(tmp_path: Path) -> None:
+    ads = [{"condition": None, "mileage": mileage} for mileage in (None, 0, 78, 81_000)]
+    found = reasons(tmp_path, *ads)
+    assert found == [{Reason.NO_MILEAGE}, {Reason.NO_MILEAGE}, {Reason.LOW_MILEAGE}, set()]
+    assert all("used" not in reason for reason in Reason)
 
 
 @pytest.mark.parametrize("mileage", [None, 0, 10, 999])
@@ -259,7 +267,7 @@ def test_the_report_counts_each_rule(
         "      1  ads left with a price\n"
         "\n"
         "Counted, but left out of mileage\n"
-        "      1  used with no mileage\n"
+        "      1  no mileage, and not marked new\n"
         "      0  mileage too low for its age\n"
         "      0  mileage too high for its age\n"
         "      0  new with no mileage\n"
