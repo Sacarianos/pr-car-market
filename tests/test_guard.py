@@ -54,6 +54,7 @@ def antigravity(repo: Path, tool: str, **args: str) -> str:
         "gh api -X PUT repos/me/app/pulls/3/merge",
         "curl -s https://www.clasificadosonline.com/Transportation.asp",
         "uv run car-market scrape --live",
+        "uv run car-market daily --live",
         "cat .env",
         "cat ./config/.env",
     ],

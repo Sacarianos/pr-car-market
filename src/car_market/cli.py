@@ -10,13 +10,14 @@ from collections.abc import Sequence
 from dataclasses import asdict, fields
 from pathlib import Path
 
-from car_market import __version__
+from car_market import __version__, daily
 from car_market.ad_page import Ad, AdPageError, parse_ad
 from car_market.clean import clean_ads, summary
 from car_market.crawl import crawl
 from car_market.store import StoreError, find_pages, load_folder
 
 DATABASE = Path("data/market.db")
+PAGES = Path("data/pages")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -26,13 +27,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     parse = commands.add_parser("parse", help="print saved ad pages as CSV")
     parse.add_argument("folder", type=Path)
     load = commands.add_parser("load", help="load saved ad pages into the database")
-    load.add_argument("folder", type=Path, nargs="?", default=Path("data/pages"))
+    load.add_argument("folder", type=Path, nargs="?", default=PAGES)
     commands.add_parser("report", help="show how many ads the analysis counts, and why not all")
     scrape = commands.add_parser("scrape", help="save ad pages with a browser window, by ad id")
     scrape.add_argument("--start", type=int, required=True, help="first ad id")
     scrape.add_argument("--count", type=int, default=20, help="how many ids to try")
-    scrape.add_argument("--folder", type=Path, default=Path("data/pages"))
+    scrape.add_argument("--folder", type=Path, default=PAGES)
     scrape.add_argument("--live", action="store_true", help="really open the site")
+    every_day = commands.add_parser("daily", help="save and load the ads since the last run")
+    every_day.add_argument("--live", action="store_true", help="really open the site")
+    every_day.add_argument("--start", type=int, help="first ad id, to pass one that always fails")
     args = parser.parse_args(argv)
     if args.command == "parse":
         return parse_folder(args.folder)
@@ -40,11 +44,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         return load_pages(args.folder)
     if args.command == "report":
         return report()
+    if args.command in {"scrape", "daily"} and not args.live:
+        print("nothing requested: add --live to open the site", file=sys.stderr)
+        return 1
     if args.command == "scrape":
-        if not args.live:
-            print("nothing requested: add --live to open the site", file=sys.stderr)
-            return 1
         return scrape_live(args.folder, args.start, args.count)
+    if args.command == "daily":
+        return daily_live(PAGES, args.start)
     parser.print_help()
     return 0
 
@@ -64,6 +70,31 @@ def scrape_live(folder: Path, start: int, count: int) -> int:
     if result.stopped:
         log(f"stopped early: {result.stopped}")
     return 1 if result.stopped else 0
+
+
+def daily_live(folder: Path, start: int | None) -> int:
+    from car_market.browser import open_browser  # Slow to import, and only needed here.
+
+    def log(line: str) -> None:
+        print(line, file=sys.stderr)
+
+    newest = daily.newest_ad(folder)
+    if newest is None:
+        log(f"no saved ads in {folder}: run car-market scrape first")
+        return 1
+    result = daily.collect(open_browser, folder, newest, start=start, sleep=time.sleep, log=log)
+    log(
+        f"{result.found} ads found, {result.gaps_filled} of them recent gaps. "
+        f"{result.failed} failed requests"
+    )
+    problems = [result.problem] if result.problem else []
+    if load_pages(folder):
+        problems.append("some saved ads did not load. See the terminal")
+    for problem in problems:
+        log(problem)
+        if reason := daily.notify(problem):
+            log(f"no Windows notification: {reason}")
+    return 1 if problems else 0
 
 
 def parse_folder(folder: Path) -> int:

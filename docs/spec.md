@@ -84,8 +84,10 @@ The page has no posting date and no VIN. Trim, color, and engine appear only in 
 
 ## Phase 1 design
 
-1. **Find new ads.** Count up from the highest saved id. Stop after 100 misses in a row and retry
-   recent gaps the next day. The first run starts 30 days back, about 18,600 ids.
+1. **Find new ads.** The `daily` command starts 620 ids, about a day, before the highest saved id
+   and counts up, so it retries recent gaps and catches up on missed days. It ends after 100 misses
+   in a row: in the first 13,000 ids the longest run was 8. The first run starts 30 days back,
+   about 18,600 ids, with `scrape`.
 2. **Recheck.** Track price changes and removals through search pages if they show prices. If
    not, open each active ad weekly, and less often as it ages. A saved search page decides which.
    Save every raw page compressed under `data/`.
@@ -96,8 +98,11 @@ The page has no posting date and no VIN. Trim, color, and engine appear only in 
    (what is already loaded). Dates come from the save time inside each compressed page, so first
    seen is the day we saved the ad, not the day it was posted. The file can always be rebuilt from
    the saved pages: after a parser change, delete it and load again. Pages in `not_ads/` are
-   counted but never loaded. `runs` comes with the daily run.
-5. **Report.** After each run print found, new, changed, gone, and failed.
+   counted but never loaded.
+5. **Report.** After each run print found, new, changed, and failed. Gone comes with the recheck.
+   A Windows notification says why a run stopped early. It also says when some saved ads did not
+   load, when a run found no new ads, or when it ended on pages without the site's "Anuncio no
+   disponible", because a block or a new page design would look like that.
 
 **Crawl rules:** one request at a time, 2 seconds apart, in a visible browser window that keeps
 its own user agent. No photos or scripts. No disguise to get past a block. Stop at once on a 403.
