@@ -101,7 +101,8 @@ def load_folder(
     folder: Path, db: Path, log: Callable[[str], object] = lambda _: None
 ) -> LoadResult:
     """Load every page not loaded yet, oldest first. A crash loads nothing.
-    Tries the pages in not_ads too, because an older parser may have set a real ad aside."""
+    Tries the pages in not_ads too: one may show that an ad is gone, or be a real ad that an
+    older parser set aside."""
     result = LoadResult()
     pages = _all_pages(folder)
     set_aside = set(pages) - set(find_pages(folder))
