@@ -28,6 +28,7 @@ class CrawlResult:
     missed: int = 0  # The site answered, but not with this ad.
     failed: int = 0  # Timeouts, 429s, and 5xx, counting each retry.
     stopped: str | None = None  # Why the run ended early.
+    reached_end: bool = False  # It stopped because there seem to be no more ads.
 
 
 def crawl(
@@ -38,9 +39,11 @@ def crawl(
     count: int,
     sleep: Callable[[float], object],
     log: Callable[[str], object] = lambda _: None,
+    result: CrawlResult | None = None,
 ) -> CrawlResult:
-    """Save ads `start` to `start + count - 1`. `fetch` returns None on a timeout."""
-    result = CrawlResult()
+    """Save ads `start` to `start + count - 1`. `fetch` returns None on a timeout.
+    Pass a `result` to keep its counts when `fetch` raises."""
+    result = CrawlResult() if result is None else result
     not_ads = folder / "not_ads"
     not_ads.mkdir(parents=True, exist_ok=True)
     misses = 0
@@ -87,6 +90,7 @@ def crawl(
         log(f"{ad_id}: {problem}")
         if misses == MAX_MISSES_IN_A_ROW:
             result.stopped = f"{misses} misses in a row, ending at ad {ad_id}"
+            result.reached_end = True
             return result
     return result
 

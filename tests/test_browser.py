@@ -1,15 +1,18 @@
 """The real browser against a server on this computer. Nothing touches the site."""
 
+import gzip
+import subprocess
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Generator, Iterator
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import cast
 
 import pytest
 
-from car_market import browser
+from car_market import browser, daily
 from car_market.browser import open_browser
 from car_market.crawl import Page, crawl
 
@@ -124,6 +127,41 @@ def test_a_redirect_is_a_miss_and_is_not_followed(
         result = crawl(fetch, tmp_path, start=1, count=2, sleep=lambda _: None)
     assert (result.missed, result.failed, result.stopped) == (2, 0, None)
     assert site.asked == ["/redirect?id=1", "/redirect?id=2"]
+
+
+@pytest.mark.parametrize(
+    ("close_at", "problem"),
+    [
+        (None, "no new ads after ad 1000: the site may have changed"),
+        (1005, "stopped early: TargetClosedError: "),
+    ],
+)
+def test_the_daily_run_in_a_real_browser(
+    site: Site, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, close_at: int | None, problem: str
+) -> None:
+    """None of these pages is an ad, so it ends after 100 misses, or when the window closes."""
+    monkeypatch.setattr("car_market.crawl.AD_URL", site.url("/ad?id="))
+    monkeypatch.setattr(daily, "IDS_A_DAY", 0)
+    (tmp_path / "1000.html.gz").write_bytes(gzip.compress(b"saved before"))
+    marker = f"--this-test={site.server_port}"
+
+    @contextmanager
+    def opened() -> Generator[Callable[[str], Page | None]]:
+        with open_browser(headless=True, args=[*ONLY_THIS_COMPUTER, marker]) as fetch:
+
+            def closing(url: str) -> Page | None:
+                if url.endswith(f"={close_at}"):
+                    subprocess.run(["pkill", "-f", "--", marker], check=True)
+                return fetch(url)
+
+            yield closing
+
+    result = daily.collect(opened, tmp_path, 1000, sleep=lambda _: None, log=lambda _: None)
+    assert (result.found, result.failed) == (0, 0)
+    assert (result.problem or "").startswith(problem)
+    assert len(site.asked) == (4 if close_at else 100)
+    if close_at:
+        assert (result.problem or "").endswith("at ad 1005")
 
 
 def test_these_tests_cannot_reach_another_host(site: Site) -> None:
