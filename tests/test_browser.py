@@ -132,7 +132,7 @@ def test_a_redirect_is_a_miss_and_is_not_followed(
 @pytest.mark.parametrize(
     ("close_at", "problem"),
     [
-        (None, "no new ads after ad 1000: the site may have changed"),
+        (None, "100 of the last 100 pages, up to ad 1100, are not the site's usual"),
         (1005, "stopped early: TargetClosedError: "),
     ],
 )

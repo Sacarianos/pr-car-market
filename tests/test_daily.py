@@ -8,13 +8,14 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
-from test_crawl import NOT_AN_AD, ad
+from test_crawl import ad
 
 from car_market import browser, cli, daily
 from car_market.crawl import Page
 
 NEWEST = 10_005_000
 PAGES = Path("data/pages")
+MISSING = Page(200, b"<html><span>Anuncio no disponible</span></html>")
 
 
 class Site:
@@ -29,7 +30,7 @@ class Site:
     def fetch(self, url: str) -> Page | None:
         ad_id = int(url.rpartition("=")[2])
         self.asked.append(ad_id)
-        answer = self.answers.get(ad_id, ad(ad_id) if ad_id in self.ads else NOT_AN_AD)
+        answer = self.answers.get(ad_id, ad(ad_id) if ad_id in self.ads else MISSING)
         if isinstance(answer, Exception):
             raise answer
         return answer
@@ -66,8 +67,8 @@ def saved(ad_id: int) -> bool:
     return (PAGES / f"{ad_id}.html.gz").exists()
 
 
-def run() -> int:
-    return cli.main(["daily", "--live"])
+def run(*options: str) -> int:
+    return cli.main(["daily", "--live", *options])
 
 
 def test_does_nothing_without_live(site: Site, capsys: pytest.CaptureFixture[str]) -> None:
@@ -136,10 +137,51 @@ def test_an_early_stop_shows_why_and_still_loads(
     assert not saved(NEWEST + 3)
 
 
-def test_no_new_ads_is_a_warning(site: Site) -> None:
-    """If the site changes its pages, every ad looks missing and the run seems to end normally."""
+@pytest.mark.parametrize("answer", [Page(302, b""), Page(200, b"<html>Un momento...</html>")])
+@pytest.mark.parametrize("found", [0, 10])
+def test_an_end_that_does_not_look_like_missing_ads_is_a_problem(
+    site: Site, answer: Page, found: int
+) -> None:
+    """A block or a new page design partway through must not pass for the end of the ads."""
+    site.ads = set(range(NEWEST + 1, NEWEST + 1 + found))
+    site.answers = {NEWEST + found + ad_id: answer for ad_id in range(1, 101)}
     assert run() == 1
-    assert site.popups == [f"no new ads after ad {NEWEST}: the site may have changed"]
+    assert site.popups == [
+        f"100 of the last 100 pages, up to ad {NEWEST + found + 100}, are not the site's usual "
+        "missing ad page: it may be blocking or have changed"
+    ]
+
+
+@pytest.mark.parametrize(("odd", "popups"), [(10, 0), (11, 1)])
+def test_a_few_odd_pages_at_the_end_are_normal(site: Site, odd: int, popups: int) -> None:
+    site.ads = {NEWEST + 1}
+    site.answers = {NEWEST + 1 + ad_id: Page(200, b"odd") for ad_id in range(1, odd + 1)}
+    assert run() == popups
+    assert len(site.popups) == popups
+
+
+def test_an_ad_that_always_fails_can_be_passed(site: Site) -> None:
+    site.ads = {NEWEST + 1, NEWEST + 3}
+    site.answers = {NEWEST + 2: Page(500, b"")}
+    assert run() == 1
+    assert run("--start", str(NEWEST + 3)) == 0
+    assert saved(NEWEST + 3)
+
+
+def test_a_browser_that_does_not_open_names_no_ad(
+    site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken() -> None:
+        raise RuntimeError("no display")
+
+    monkeypatch.setattr(browser, "open_browser", broken)
+    assert run() == 1
+    assert site.popups == ["stopped early: RuntimeError: no display, before the first ad"]
+
+
+def test_no_new_ads_is_a_warning(site: Site) -> None:
+    assert run() == 1
+    assert site.popups == [f"no new ads after ad {NEWEST}"]
 
 
 def test_a_run_that_never_reaches_the_end_says_so(

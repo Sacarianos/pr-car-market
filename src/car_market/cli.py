@@ -36,6 +36,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     scrape.add_argument("--live", action="store_true", help="really open the site")
     every_day = commands.add_parser("daily", help="save and load the ads since the last run")
     every_day.add_argument("--live", action="store_true", help="really open the site")
+    every_day.add_argument("--start", type=int, help="first ad id, to pass one that always fails")
     args = parser.parse_args(argv)
     if args.command == "parse":
         return parse_folder(args.folder)
@@ -49,7 +50,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "scrape":
         return scrape_live(args.folder, args.start, args.count)
     if args.command == "daily":
-        return daily_live(PAGES)
+        return daily_live(PAGES, args.start)
     parser.print_help()
     return 0
 
@@ -71,7 +72,7 @@ def scrape_live(folder: Path, start: int, count: int) -> int:
     return 1 if result.stopped else 0
 
 
-def daily_live(folder: Path) -> int:
+def daily_live(folder: Path, start: int | None) -> int:
     from car_market.browser import open_browser  # Slow to import, and only needed here.
 
     def log(line: str) -> None:
@@ -81,7 +82,7 @@ def daily_live(folder: Path) -> int:
     if newest is None:
         log(f"no saved ads in {folder}: run car-market scrape first")
         return 1
-    result = daily.collect(open_browser, folder, newest, sleep=time.sleep, log=log)
+    result = daily.collect(open_browser, folder, newest, start=start, sleep=time.sleep, log=log)
     log(
         f"{result.found} ads found, {result.gaps_filled} of them recent gaps. "
         f"{result.failed} failed requests"

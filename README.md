@@ -22,6 +22,8 @@ make check
 `car-market daily` saves and loads the new ads since the last run. Only a person runs it, and it
 does nothing without its live option. Don't start it while another `daily` or `scrape` is running.
 
+If it stops at the same ad every day, pass that ad with `--start` and the id after it.
+
 ## Look at the data
 
 ```bash
