@@ -44,3 +44,5 @@ These cost real time in an earlier data pipeline and apply here too.
   totals from what changed over the whole load, so every ad lands in one. PR #27.
 - A page in a subfolder of `not_ads` was skipped and nothing said so, because two searches each left
   it to the other. List the files once and split that list. PR #27.
+- A make with every ad sold looked like a results page we couldn't read, so its ads were never marked
+  gone, and five such makes would have stopped every run. Check what an empty answer does. PR #28.

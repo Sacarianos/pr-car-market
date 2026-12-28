@@ -161,8 +161,8 @@ def test_a_missing_ad_is_gone_only_when_its_own_page_says_so(site: Site) -> None
 
 def test_a_missing_ad_is_opened_once_a_week(site: Site) -> None:
     site.unlisted |= {FIRST, FIRST + 1}
-    have(FIRST, days_ago=8, folder="rechecks/a")
-    have(FIRST + 1, days_ago=6, folder="rechecks/a")
+    have(FIRST, days_ago=7, folder="rechecks/a")
+    have(FIRST + 1, days_ago=5, folder="rechecks/a")
     assert cli.main(["load"]) == 0
     assert run() == 0
     assert site.opened == [FIRST]
@@ -253,27 +253,31 @@ def test_a_page_that_repeats_the_first_one_is_not_trusted(
     assert cli.main(["load"]) == 0
     query = {"Marca": "49", "FromYear": "0", "ToYear": "3000", "offset": "0"}
     site.answers["offset=2"] = site.results(query)
-    assert run() == 0
+    assert run() == 1
     assert site.opened == []  # Not every page was read, so nothing counts as missing.
     printed = capsys.readouterr().err
     assert "starts at ad 1 instead of 3" in printed
     assert "Toyota: 2 listed, 0 to open for their price, not fully read" in printed
 
 
-def test_a_403_stops_at_once_and_shows_a_popup(site: Site) -> None:
+def test_a_403_stops_at_once_and_shows_a_popup(
+    site: Site, capsys: pytest.CaptureFixture[str]
+) -> None:
     site.answers["Marca"] = Page(403, b"")
     assert run() == 1
     assert len(site.asked) == 1
     assert "403" in site.popups[0]
+    assert "older ads not counted" in capsys.readouterr().err
 
 
 def test_results_that_cannot_be_read_stop_the_run(site: Site) -> None:
     for make in range(60, 70):
         have(FIRST + make, make=make)
+        site.ads[FIRST + make] = ("$7,900", make, 2016)
     assert cli.main(["load"]) == 0
     site.answers["Marca"] = BLOCKED
     assert run() == 1
-    assert len(site.asked) == recheck.MAX_UNREADABLE_IN_A_ROW
+    assert len(site.searched) == recheck.MAX_UNREADABLE_IN_A_ROW
     assert "can't be read" in site.popups[0]
     assert rows("SELECT * FROM gone") == []
 
@@ -286,9 +290,54 @@ def test_one_make_that_cannot_be_read_does_not_stop_the_rest(
     site.ads[FIRST + 4] = ("$7,900", 60, 2016)
     assert cli.main(["load"]) == 0
     site.answers["Marca=49"] = BLOCKED
-    assert run() == 0
-    assert site.opened == [FIRST + 3]
+    assert run() == 1
+    assert site.opened == [FIRST, FIRST + 1, FIRST + 2, FIRST + 3]
     assert "1 results pages could not be read" in capsys.readouterr().err
+    assert site.popups == ["1 results pages could not be read. See the terminal"]
+
+
+def test_makes_with_every_ad_sold_do_not_stop_the_run(site: Site) -> None:
+    """Their search has no ads, which by itself looks like a page we can't read."""
+    for make in range(1, 9):
+        have(FIRST + 10 + make, make=make)
+    assert cli.main(["load"]) == 0
+    site.ads[FIRST] = ("$7,500", 49, 2016)
+    for _ in range(2):  # The second time, every ad of those makes is known to be gone.
+        assert run() == 0
+        assert site.opened == [*range(FIRST + 11, FIRST + 19), FIRST]
+    assert rows("SELECT count(*) FROM gone") == [(8,)]
+    assert site.popups == []
+
+
+def test_an_empty_search_is_not_believed_when_we_have_many_ads(site: Site) -> None:
+    for number in range(recheck.MOST_TO_PROVE_EMPTY + 1):
+        have(FIRST + 10 + number, make=60)
+    assert cli.main(["load"]) == 0
+    assert run() == 1
+    assert site.opened == []
+
+
+def test_a_price_that_keeps_differing_is_not_opened_every_time(site: Site) -> None:
+    site.ads[FIRST] = ("$7,500", 49, 2016)
+    site.answers[f"AutoNumAnuncio={FIRST}"] = Page(200, ad_body(FIRST))
+    assert run() == 0
+    assert run() == 0
+    assert site.opened == [FIRST]
+
+
+def test_a_price_in_the_results_we_cannot_read_is_named(
+    site: Site, capsys: pytest.CaptureFixture[str]
+) -> None:
+    site.ads[FIRST] = ("$7.900", 49, 2016)
+    assert run() == 0
+    assert f"ad {FIRST}: price not understood: $7.900" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("number", ["-1", "many"])
+def test_the_number_of_older_ads_must_make_sense(site: Site, number: str) -> None:
+    with pytest.raises(SystemExit):
+        run("--old-ads", number)
+    assert site.asked == []
 
 
 def test_odd_ad_pages_in_a_row_stop_the_run(site: Site) -> None:

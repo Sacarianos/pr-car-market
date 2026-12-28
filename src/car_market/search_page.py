@@ -9,7 +9,11 @@ from car_market.ad_page import read_price
 
 
 class SearchPageError(ValueError):
-    """The page is not a results page with ads."""
+    """The page is not a results page we can read whole."""
+
+
+class NoAdsError(SearchPageError):
+    """The page shows no ads. We never saw a real empty search, so it could also be a block."""
 
 
 @dataclass(frozen=True)
@@ -17,14 +21,16 @@ class SearchPage:
     first: int  # The place of its first ad in the whole list, from 1.
     total: int  # The site stops counting at 3,000.
     prices: dict[int, int | None]  # By ad id. None when no price is shown or it can't be read.
+    warnings: tuple[str, ...]
 
 
 def parse_search(html: bytes) -> SearchPage:
     source = html.decode("windows-1252", errors="replace")
-    count = re.search(r">\s*(\d[\d,]*) al \d[\d,]* de (\d[\d,]*)\s*<", source)
+    count = re.search(r">\s*(\d[\d,]*) al (\d[\d,]*) de (\d[\d,]*)\s*<", source)
     if count is None:
-        raise SearchPageError("no count of ads")
+        raise NoAdsError("no count of ads")
     prices: dict[int, int | None] = {}
+    warnings: list[str] = []
     # Only links to an ad are read, so a price in a banner or a dealer's name is never taken.
     for link in BeautifulSoup(source, "html.parser").select('a[href*="AutoNumAnuncio="]'):
         ad = re.search(r"UDTransDetail\.asp\?AutoNumAnuncio=([1-9]\d{0,11})$", str(link["href"]))
@@ -35,8 +41,13 @@ def parse_search(html: bytes) -> SearchPage:
             prices.setdefault(ad_id, None)
         shown = link.select_one("span.Tahoma14BrownNound")
         if shown is not None and ad_id in prices:
-            prices[ad_id] = read_price(shown.get_text(" ", strip=True))
+            found: list[str] = []
+            prices[ad_id] = read_price(shown.get_text(" ", strip=True), found)
+            warnings += [f"ad {ad_id}: {text}" for text in found]
     if not prices:
-        raise SearchPageError("no ads")
-    first, total = (int(number.replace(",", "")) for number in count.groups())
-    return SearchPage(first, total, prices)
+        raise NoAdsError("no ads")
+    first, last, total = (int(number.replace(",", "")) for number in count.groups())
+    expected = min(last, total) - first + 1
+    if len(prices) != expected:  # An ad we don't see would look removed.
+        raise SearchPageError(f"{len(prices)} ads instead of {expected}")
+    return SearchPage(first, total, prices, tuple(warnings))

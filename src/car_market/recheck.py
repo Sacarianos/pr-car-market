@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from car_market.crawl import Page, Visitor, save_page, saved_ids, visit_ad
-from car_market.search_page import SearchPageError, parse_search
+from car_market.search_page import NoAdsError, SearchPageError, parse_search
 from car_market.store import TIME_FORMAT, read_only
 
 SEARCH_URL = (
@@ -23,7 +23,8 @@ ADS_A_PAGE = 30
 LIMIT = 3_000  # The site shows no more than this for one search.
 MAX_UNREADABLE_IN_A_ROW = 5
 MAX_ODD_IN_A_ROW = 10  # Ad pages that are neither an ad nor a removed one: maybe a block.
-DAYS_BEFORE_ASKING_AGAIN = 7  # For an ad that isn't listed but is still there.
+MOST_TO_PROVE_EMPTY = 10  # Ads to open when a search shows none, to see if they are all gone.
+DAYS_BEFORE_ASKING_AGAIN = 6  # Under a week, so a weekly run asks about every ad each time.
 
 
 @dataclass(frozen=True)
@@ -37,6 +38,13 @@ class KnownAd:
 
 
 @dataclass
+class Opened:
+    total: int = 0
+    there: int = 0
+    removed: int = 0
+
+
+@dataclass
 class RecheckResult:
     pages: int = 0  # Results pages read.
     unreadable: int = 0
@@ -44,7 +52,7 @@ class RecheckResult:
     other_price: int = 0
     missing: int = 0
     older: int = 0
-    older_left: int = 0
+    older_left: int | None = None  # None when the run ended before counting them.
     failed: int = 0
     problem: str | None = None
 
@@ -75,6 +83,10 @@ def recheck(
                 result.failed = visitor.failed
             if visitor.stopped:
                 result.problem = f"stopped early: {visitor.stopped}"
+            elif result.unreadable:
+                result.problem = (
+                    f"{result.unreadable} results pages could not be read. See the terminal"
+                )
     except Exception as error:  # A closed window or a full disk. What is saved still loads.
         log(traceback.format_exc())
         reason = (str(error).splitlines() or [""])[0]
@@ -112,9 +124,8 @@ class _Run:
         for make, ours in sorted(makes.items()):
             name = self.known[ours[0]].make
             prices: dict[int, int | None] = {}
-            years = sorted(self.known[ad_id].year for ad_id in ours)
-            newest = max(years[-1], self.now.year + 1)
-            complete = self._read(make, name, 0, newest, years, prices)
+            newest = max(self.now.year + 1, *(self.known[ad_id].year for ad_id in ours))
+            complete = self._read(make, name, 0, newest, prices)
             self.result.listed |= prices.keys()
             if self.visitor.stopped:
                 return
@@ -125,8 +136,8 @@ class _Run:
                 f"{name}: {len(prices)} listed, {len(changed)} to open for their price, "
                 + (f"{len(missing)} not listed" if complete else "not fully read")
             )
-            self.result.other_price += self._open(changed, self.copies)[0]
-            self.result.missing += self._open(missing, self.copies)[0]
+            self.result.other_price += self._open(changed, self.copies).total
+            self.result.missing += self._open(missing, self.copies).total
             if self.visitor.stopped:
                 return
 
@@ -137,8 +148,9 @@ class _Run:
             reverse=True,
         )
         self.log(f"{len(older)} older ads were never saved. Opening up to {old_ads}")
-        opened, self.result.older = self._open(older[:old_ads], self.folder)
-        self.result.older_left = len(older) - opened
+        opened = self._open(older[:old_ads], self.folder)
+        self.result.older = opened.there
+        self.result.older_left = len(older) - opened.total
 
     def _read(
         self,
@@ -146,7 +158,6 @@ class _Run:
         name: str,
         low: int,
         high: int,
-        years: list[int],
         prices: dict[int, int | None],
     ) -> bool:
         """Add every ad of a make between two years to `prices`. False if a page is lost."""
@@ -167,14 +178,20 @@ class _Run:
                 if found.first != offset + 1:
                     raise SearchPageError(f"starts at ad {found.first} instead of {offset + 1}")
             except SearchPageError as error:
-                self._unreadable(where, error)
+                if offset == 0 and isinstance(error, NoAdsError) and self._empty(make, low, high):
+                    self.log(f"{where}: no ads, and ours are all gone")
+                    return True
+                if not self.visitor.stopped:
+                    self._unreadable(where, error)
                 return False
             self.unreadable_in_a_row = 0
             self.result.pages += 1
             prices.update(found.prices)
+            for warning in found.warnings:
+                self.log(f"{where}: {warning}")
             total = found.total
             if total >= LIMIT:
-                return self._split(make, name, low, high, years, prices)
+                return self._split(make, name, low, high, prices)
             offset += ADS_A_PAGE
         return True
 
@@ -184,24 +201,38 @@ class _Run:
         name: str,
         low: int,
         high: int,
-        years: list[int],
         prices: dict[int, int | None],
     ) -> bool:
         """Search each half of the years by itself, with about as many of our ads in each."""
         if low == high:
             self.visitor.stopped = f"{name} {low} is over the site's limit of {LIMIT:,} ads"
             return False
-        ours = [year for year in years if low <= year <= high]
+        ours = sorted(
+            ad.year for ad in self.known.values() if ad.make_id == make and low <= ad.year <= high
+        )
         if not ours:
             middle = (low + high) // 2
         elif ours[0] < ours[-1]:
             middle = min(ours[len(ours) // 2], max(year for year in ours if year < ours[-1]))
         else:  # All of ours are from one year. Cut right before it, or right after.
             middle = max(low, ours[0] - 1)
-        first = self._read(make, name, low, middle, years, prices)
+        first = self._read(make, name, low, middle, prices)
         if self.visitor.stopped:
             return False
-        return self._read(make, name, middle + 1, high, years, prices) and first
+        return self._read(make, name, middle + 1, high, prices) and first
+
+    def _empty(self, make: int, low: int, high: int) -> bool:
+        """Whether a search with no ads is right, because every ad we have there is gone."""
+        ours = [
+            ad_id
+            for ad_id, ad in self.known.items()
+            if ad.make_id == make and low <= ad.year <= high and not ad.gone
+        ]
+        if len(ours) > MOST_TO_PROVE_EMPTY:
+            return False
+        opened = self._open(ours, self.copies)
+        self.result.missing += opened.total
+        return opened.removed == len(ours)
 
     def _unreadable(self, where: str, error: SearchPageError) -> None:
         self.result.unreadable += 1
@@ -215,28 +246,27 @@ class _Run:
 
     def _other_price(self, ad_id: int, price: int | None) -> bool:
         ad = self.known.get(ad_id)
-        if ad is None or ad_id in self.opened:
+        if ad is None or ad.asked_lately or ad_id in self.opened:
             return False
-        if ad.gone or price is None:  # Back, or without its price, as far as the list shows.
-            return (ad.gone or ad.price is not None) and not ad.asked_lately
-        return price != ad.price
+        return ad.gone or price != ad.price  # A gone ad that is listed may be back.
 
     def _missing(self, ad_id: int) -> bool:
         ad = self.known[ad_id]
         listed = ad_id in self.result.listed
         return not (listed or ad.gone or ad.asked_lately or ad_id in self.opened)
 
-    def _open(self, ids: list[int], folder: Path) -> tuple[int, int]:
-        """Save the page of each ad. Returns how many it opened, and how many were there."""
-        opened = there = 0
+    def _open(self, ids: list[int], folder: Path) -> Opened:
+        """Save the page of each ad."""
+        opened = Opened()
         for ad_id in ids:
             visit = None if self.visitor.stopped else visit_ad(self.visitor, folder, ad_id)
             if visit is None:
                 break
             self.opened.add(ad_id)
-            opened += 1
+            opened.total += 1
+            opened.there += visit.problem is None
+            opened.removed += visit.removed
             if visit.problem is None or visit.removed:
-                there += visit.problem is None
                 self.odd_in_a_row = 0
                 continue
             self.odd_in_a_row += 1
@@ -245,7 +275,7 @@ class _Run:
                     f"{MAX_ODD_IN_A_ROW} pages in a row were neither an ad nor a removed one, "
                     f"ending at ad {ad_id}: the site may be blocking or have changed"
                 )
-        return opened, there
+        return opened
 
 
 def _known_ads(db: Path, now: datetime) -> dict[int, KnownAd]:

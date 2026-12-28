@@ -41,7 +41,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     every_day.add_argument("--start", type=int, help="first ad id, to pass one that always fails")
     again = commands.add_parser("recheck", help="look for new prices, removed ads, and older ads")
     again.add_argument("--live", action="store_true", help="really open the site")
-    again.add_argument("--old-ads", type=int, default=2000, help="most older ads to save")
+    again.add_argument("--old-ads", type=count_of_ads, default=2000, help="most older ads to save")
     args = parser.parse_args(argv)
     if args.command == "parse":
         return parse_folder(args.folder)
@@ -60,6 +60,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         return recheck_live(PAGES, args.old_ads)
     parser.print_help()
     return 0
+
+
+def count_of_ads(text: str) -> int:
+    if not text.isdecimal():
+        raise argparse.ArgumentTypeError(f"not a number of ads: {text}")
+    return int(text)
 
 
 def scrape_live(folder: Path, start: int, count: int) -> int:
@@ -114,11 +120,12 @@ def recheck_live(folder: Path, old_ads: int) -> int:
     except (StoreError, sqlite3.Error) as error:
         log(f"nothing rechecked: {DATABASE}: {error}")
         return 1
+    left = "older ads not counted" if result.older_left is None else f"{result.older_left} left"
     log(
         f"{len(result.listed)} ads listed on {result.pages} results pages. "
         f"{result.unreadable} results pages could not be read. {result.failed} failed requests\n"
         f"opened {result.other_price} with another price and {result.missing} that were not "
-        f"listed. {result.older} older ads saved, {result.older_left} left"
+        f"listed. {result.older} older ads saved, {left}"
     )
     return _load_and_tell(folder, result.problem)
 
