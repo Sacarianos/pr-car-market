@@ -72,6 +72,7 @@ SCHEMA = (
 )
 AD_COLUMNS = [f.name for f in fields(Ad)]
 PAGES_BETWEEN_PROGRESS_LINES = 1000
+TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 
 
 class StoreError(Exception):
@@ -262,6 +263,8 @@ def read_only(db: Path) -> Generator[sqlite3.Connection]:
     """Open a database this version can read, without being able to change it."""
     with closing(sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True)) as connection:
         check_columns(connection)
+        if not connection.execute("SELECT 1 FROM sqlite_master WHERE name = 'gone'").fetchone():
+            raise StoreError("it is from an older version: run car-market load")
         yield connection
 
 
@@ -290,7 +293,7 @@ def _saved_at(path: Path) -> str:
     seconds = int.from_bytes(header[4:8], "little")
     if seconds == 0:
         raise PageError("no save time inside the file")
-    return datetime.fromtimestamp(seconds, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.fromtimestamp(seconds, UTC).strftime(TIME_FORMAT)
 
 
 def _to_sql(value: object) -> object:

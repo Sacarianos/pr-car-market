@@ -1,0 +1,333 @@
+"""The recheck, end to end, with a fake browser and clock. Nothing touches the site."""
+
+import gzip
+import re
+import sqlite3
+from collections.abc import Callable, Generator
+from contextlib import closing, contextmanager
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+from test_store import PRIVATE
+from test_store import save as save_at
+
+from car_market import browser, cli, daily, recheck
+from car_market.crawl import Page
+
+PAGES = Path("data/pages")
+RESULTS = (Path(__file__).parent / "fixtures" / "search.html").read_text()
+TOP, _, REST = RESULTS.partition('<tr align="center" valign="middle">')
+ROW = '<tr align="center" valign="middle">' + REST.split("<!-- end of ad -->")[0]
+BLOCKED = Page(200, b"<html>Are you a robot?</html>")
+FIRST = 10_000_010
+
+
+def ad_body(ad_id: int, price: str = "$7,900", make: int = 49, year: int = 2016) -> bytes:
+    body = PRIVATE.replace(b"10000002", str(ad_id).encode()).replace(b"$7,900", price.encode())
+    link = f"Marca={make}&amp;Modelo=1&amp;FromYear={year}&amp;ToYear={year}"
+    pattern = rb"(UDTListMarcaModeloY\.asp\?)[^\"]*"
+    return re.sub(pattern, lambda found: found[1] + link.encode(), body)
+
+
+class Site:
+    """Lists the ads in `ads` as (price, make, year), and opens them."""
+
+    def __init__(self) -> None:
+        self.ads: dict[int, tuple[str, int, int]] = {}
+        self.unlisted: set[int] = set()
+        self.answers: dict[str, Page | Exception | None] = {}  # By a part of the address.
+        self.asked: list[str] = []
+        self.popups: list[str] = []
+        self.waits: list[float] = []
+
+    def fetch(self, url: str) -> Page | None:
+        self.asked.append(url)
+        for part, answer in self.answers.items():
+            if part in url:
+                if isinstance(answer, Exception):
+                    raise answer
+                return answer
+        query = {name: values[0] for name, values in parse_qs(urlsplit(url).query).items()}
+        if "AutoNumAnuncio" in query:
+            ad_id = int(query["AutoNumAnuncio"])
+            if ad_id not in self.ads:
+                call = f"<script>AddDataLog(1, {ad_id}, 0, 2, 4);</script>"
+                return Page(200, call.encode() + b"<span>Anuncio no disponible</span>")
+            return Page(200, ad_body(ad_id, *self.ads[ad_id]))
+        return self.results(query)
+
+    def results(self, query: dict[str, str]) -> Page:
+        make, low, high, offset = (
+            int(query[name]) for name in ("Marca", "FromYear", "ToYear", "offset")
+        )
+        found = [
+            (ad_id, price)
+            for ad_id, (price, ad_make, year) in self.ads.items()
+            if ad_make == make and low <= year <= high and ad_id not in self.unlisted
+        ][: recheck.LIMIT]
+        shown = found[offset : offset + recheck.ADS_A_PAGE]
+        rows = "".join(
+            ROW.replace("10000001", str(ad_id)).replace("$17,995", price) for ad_id, price in shown
+        )
+        count = f"{offset + 1} al {offset + len(shown)} de {len(found)}"
+        return Page(200, (TOP.replace("1 al 3 de 3", count) + rows + "</table>").encode())
+
+    @property
+    def opened(self) -> list[int]:
+        return [int(url.rpartition("=")[2]) for url in self.asked if "AutoNumAnuncio" in url]
+
+    @property
+    def searched(self) -> list[tuple[int, int, int, int]]:
+        found: list[tuple[int, int, int, int]] = []
+        for url in self.asked:
+            query = parse_qs(urlsplit(url).query)
+            if "Marca" in query:
+                names = ("Marca", "FromYear", "ToYear", "offset")
+                make, low, high, offset = (int(query[name][0]) for name in names)
+                found.append((make, low, high, offset))
+        return found
+
+
+@pytest.fixture
+def site(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Site:
+    """A site with three ads, all saved and loaded a month ago."""
+    fake = Site()
+
+    @contextmanager
+    def open_browser() -> Generator[Callable[[str], Page | None]]:
+        yield fake.fetch
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(browser, "open_browser", open_browser)
+    monkeypatch.setattr(daily, "notify", fake.popups.append)
+    monkeypatch.setattr("time.sleep", fake.waits.append)
+    for ad_id in (FIRST, FIRST + 1, FIRST + 2):
+        fake.ads[ad_id] = ("$7,900", 49, 2016)
+        have(ad_id)
+    assert cli.main(["load"]) == 0
+    return fake
+
+
+def have(ad_id: int, *, days_ago: int = 30, folder: str = "", **ad: Any) -> None:
+    saved_at = int((datetime.now(UTC) - timedelta(days=days_ago)).timestamp())
+    save_at(PAGES / folder, ad_id, ad_body(ad_id, **ad), saved_at)
+
+
+def run(*options: str) -> int:
+    return cli.main(["recheck", "--live", *options])
+
+
+def rows(query: str) -> list[tuple[Any, ...]]:
+    with closing(sqlite3.connect("data/market.db")) as connection:
+        return connection.execute(query).fetchall()
+
+
+def test_does_nothing_without_live(site: Site, capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["recheck"]) == 1
+    assert "nothing requested" in capsys.readouterr().err
+    assert site.asked == []
+
+
+def test_a_market_that_did_not_change_costs_only_the_results(site: Site) -> None:
+    assert run() == 0
+    assert site.opened == []
+    assert site.searched == [(49, 0, datetime.now(UTC).year + 1, 0)]
+    assert site.popups == []
+
+
+def test_a_new_price_is_opened_and_kept_next_to_the_old_one(site: Site) -> None:
+    site.ads[FIRST] = ("$7,500", 49, 2016)
+    assert run() == 0
+    assert site.opened == [FIRST]
+    assert rows(f"SELECT price FROM price_history WHERE ad_id = {FIRST} ORDER BY seen_at") == [
+        (7900,),
+        (7500,),
+    ]
+    assert b"$7,900" in gzip.decompress((PAGES / f"{FIRST}.html.gz").read_bytes())
+    assert run() == 0
+    assert site.opened == [FIRST]
+
+
+def test_a_missing_ad_is_gone_only_when_its_own_page_says_so(site: Site) -> None:
+    del site.ads[FIRST]
+    site.unlisted.add(FIRST + 1)
+    assert run() == 0
+    assert site.opened == [FIRST, FIRST + 1]
+    assert rows("SELECT ad_id, back_at FROM gone") == [(FIRST, None)]
+
+
+def test_a_missing_ad_is_opened_once_a_week(site: Site) -> None:
+    site.unlisted |= {FIRST, FIRST + 1}
+    have(FIRST, days_ago=8, folder="rechecks/a")
+    have(FIRST + 1, days_ago=6, folder="rechecks/a")
+    assert cli.main(["load"]) == 0
+    assert run() == 0
+    assert site.opened == [FIRST]
+
+
+def test_a_gone_ad_is_left_alone_until_it_is_listed_again(site: Site) -> None:
+    gone = site.ads.pop(FIRST)
+    assert run() == 0
+    assert run() == 0
+    assert site.opened == [FIRST]
+    with closing(sqlite3.connect("data/market.db")) as connection, connection:
+        connection.execute("UPDATE gone SET gone_at = '2026-01-01T00:00:00Z'")
+        connection.execute("UPDATE pages SET saved_at = '2026-01-01T00:00:00Z' WHERE rowid = 4")
+    site.ads[FIRST] = gone
+    assert run() == 0
+    assert site.opened == [FIRST, FIRST]
+    assert rows("SELECT back_at IS NOT NULL FROM gone") == [(1,)]
+
+
+def test_older_ads_are_saved_newest_first_up_to_the_limit(
+    site: Site, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for ad_id in (FIRST - 5, FIRST - 3, FIRST - 4):
+        site.ads[ad_id] = ("$5,000", 49, 2016)
+    assert run("--old-ads", "2") == 0
+    assert site.opened == [FIRST - 3, FIRST - 4]
+    assert (PAGES / f"{FIRST - 3}.html.gz").exists()
+    assert "2 older ads saved, 1 left" in capsys.readouterr().err
+    assert run("--old-ads", "2") == 0
+    assert site.opened == [FIRST - 3, FIRST - 4, FIRST - 5]
+
+
+def test_ads_newer_than_the_last_daily_run_are_left_to_it(site: Site) -> None:
+    """The daily run starts from the newest saved ad, so saving one here would skip the rest."""
+    site.ads[FIRST + 50] = ("$5,000", 49, 2016)
+    assert run() == 0
+    assert site.opened == []
+    assert daily.newest_ad(PAGES) == FIRST + 2
+
+
+def test_changed_and_missing_ads_come_before_older_ones(site: Site) -> None:
+    site.ads[FIRST - 1] = ("$5,000", 49, 2016)
+    site.ads[FIRST + 2] = ("$1,000", 49, 2016)
+    del site.ads[FIRST]
+    assert run() == 0
+    assert site.opened == [FIRST + 2, FIRST, FIRST - 1]
+
+
+def test_every_page_of_the_results_is_read(site: Site, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(recheck, "ADS_A_PAGE", 2)
+    assert run() == 0
+    assert [offset for *_, offset in site.searched] == [0, 2]
+    assert len(list(Path("data/searches").rglob("*.html.gz"))) == 2
+
+
+def test_a_make_over_the_limit_is_split_by_year(
+    site: Site, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(recheck, "LIMIT", 4)
+    for number, year in enumerate([1990, 2005, 2010, 2018, 2020, 2022]):
+        have(FIRST + 10 + number, year=year)
+        site.ads[FIRST + 10 + number] = ("$7,900", 49, year)
+    assert cli.main(["load"]) == 0
+    assert run() == 0
+    # Every ad was found and every page read, or an ad would be opened as missing.
+    assert site.opened == []
+    assert "0 results pages could not be read" in capsys.readouterr().err
+    ranges = [(low, high) for _, low, high, _ in site.searched]
+    assert ranges[0] == (0, datetime.now(UTC).year + 1)
+    assert len(ranges) > 2
+
+
+def test_too_many_ads_in_one_year_stops_and_says_so(
+    site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(recheck, "LIMIT", 3)
+    assert run() == 1
+    assert "over the site's limit" in site.popups[0]
+    assert "2016" in site.popups[0]
+    assert site.opened == []
+
+
+def test_a_page_that_repeats_the_first_one_is_not_trusted(
+    site: Site, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(recheck, "ADS_A_PAGE", 2)
+    have(FIRST + 3)
+    assert cli.main(["load"]) == 0
+    query = {"Marca": "49", "FromYear": "0", "ToYear": "3000", "offset": "0"}
+    site.answers["offset=2"] = site.results(query)
+    assert run() == 0
+    assert site.opened == []  # Not every page was read, so nothing counts as missing.
+    printed = capsys.readouterr().err
+    assert "starts at ad 1 instead of 3" in printed
+    assert "Toyota: 2 listed, 0 to open for their price, not fully read" in printed
+
+
+def test_a_403_stops_at_once_and_shows_a_popup(site: Site) -> None:
+    site.answers["Marca"] = Page(403, b"")
+    assert run() == 1
+    assert len(site.asked) == 1
+    assert "403" in site.popups[0]
+
+
+def test_results_that_cannot_be_read_stop_the_run(site: Site) -> None:
+    for make in range(60, 70):
+        have(FIRST + make, make=make)
+    assert cli.main(["load"]) == 0
+    site.answers["Marca"] = BLOCKED
+    assert run() == 1
+    assert len(site.asked) == recheck.MAX_UNREADABLE_IN_A_ROW
+    assert "can't be read" in site.popups[0]
+    assert rows("SELECT * FROM gone") == []
+
+
+def test_one_make_that_cannot_be_read_does_not_stop_the_rest(
+    site: Site, capsys: pytest.CaptureFixture[str]
+) -> None:
+    have(FIRST + 3, make=60)
+    have(FIRST + 4, make=60)
+    site.ads[FIRST + 4] = ("$7,900", 60, 2016)
+    assert cli.main(["load"]) == 0
+    site.answers["Marca=49"] = BLOCKED
+    assert run() == 0
+    assert site.opened == [FIRST + 3]
+    assert "1 results pages could not be read" in capsys.readouterr().err
+
+
+def test_odd_ad_pages_in_a_row_stop_the_run(site: Site) -> None:
+    for number in range(20):
+        site.ads[FIRST - 1 - number] = ("$5,000", 49, 2016)
+    site.answers["AutoNumAnuncio"] = BLOCKED
+    assert run() == 1
+    assert len(site.opened) == recheck.MAX_ODD_IN_A_ROW
+    assert "neither an ad nor a removed one" in site.popups[0]
+
+
+def test_many_removed_ads_in_a_row_are_normal(site: Site) -> None:
+    for number in range(150):
+        have(FIRST + 10 + number)
+    assert cli.main(["load"]) == 0
+    assert run() == 0
+    assert len(site.opened) == 150
+    assert rows("SELECT count(*) FROM gone") == [(150,)]
+
+
+def test_a_crash_partway_still_loads_what_was_saved(site: Site) -> None:
+    site.ads[FIRST] = ("$7,500", 49, 2016)
+    site.ads[FIRST + 1] = ("$7,500", 49, 2016)
+    site.answers[f"AutoNumAnuncio={FIRST + 1}"] = RuntimeError("the window was closed")
+    assert run() == 1
+    assert "the window was closed" in site.popups[0]
+    assert rows(f"SELECT price FROM ads WHERE ad_id = {FIRST}") == [(7500,)]
+
+
+def test_every_request_waits_two_seconds(site: Site) -> None:
+    site.ads[FIRST] = ("$7,500", 49, 2016)
+    site.ads[FIRST - 1] = ("$5,000", 49, 2016)
+    assert run() == 0
+    assert len(site.asked) == 3
+    assert site.waits == [2, 2]
+
+
+def test_it_needs_a_loaded_database(site: Site, capsys: pytest.CaptureFixture[str]) -> None:
+    Path("data/market.db").unlink()
+    assert run() == 1
+    assert "run car-market load first" in capsys.readouterr().err
+    assert site.asked == []

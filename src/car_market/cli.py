@@ -8,12 +8,14 @@ import sys
 import time
 from collections.abc import Sequence
 from dataclasses import asdict, fields
+from datetime import UTC, datetime
 from pathlib import Path
 
 from car_market import __version__, daily, history
 from car_market.ad_page import Ad, AdPageError, parse_ad
 from car_market.clean import clean_ads, summary
 from car_market.crawl import crawl
+from car_market.recheck import recheck
 from car_market.store import StoreError, find_pages, load_folder
 
 DATABASE = Path("data/market.db")
@@ -37,6 +39,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     every_day = commands.add_parser("daily", help="save and load the ads since the last run")
     every_day.add_argument("--live", action="store_true", help="really open the site")
     every_day.add_argument("--start", type=int, help="first ad id, to pass one that always fails")
+    again = commands.add_parser("recheck", help="look for new prices, removed ads, and older ads")
+    again.add_argument("--live", action="store_true", help="really open the site")
+    again.add_argument("--old-ads", type=int, default=2000, help="most older ads to save")
     args = parser.parse_args(argv)
     if args.command == "parse":
         return parse_folder(args.folder)
@@ -44,13 +49,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         return load_pages(args.folder)
     if args.command == "report":
         return report()
-    if args.command in {"scrape", "daily"} and not args.live:
+    if args.command in {"scrape", "daily", "recheck"} and not args.live:
         print("nothing requested: add --live to open the site", file=sys.stderr)
         return 1
     if args.command == "scrape":
         return scrape_live(args.folder, args.start, args.count)
     if args.command == "daily":
         return daily_live(PAGES, args.start)
+    if args.command == "recheck":
+        return recheck_live(PAGES, args.old_ads)
     parser.print_help()
     return 0
 
@@ -87,7 +94,42 @@ def daily_live(folder: Path, start: int | None) -> int:
         f"{result.found} ads found, {result.gaps_filled} of them recent gaps. "
         f"{result.failed} failed requests"
     )
-    problems = [result.problem] if result.problem else []
+    return _load_and_tell(folder, result.problem)
+
+
+def recheck_live(folder: Path, old_ads: int) -> int:
+    from car_market.browser import open_browser  # Slow to import, and only needed here.
+
+    def log(line: str) -> None:
+        print(line, file=sys.stderr)
+
+    if not DATABASE.exists():
+        log(f"no database at {DATABASE}: run car-market load first")
+        return 1
+    now = datetime.now(UTC)
+    try:
+        result = recheck(
+            open_browser, folder, DATABASE, old_ads=old_ads, now=now, sleep=time.sleep, log=log
+        )
+    except (StoreError, sqlite3.Error) as error:
+        log(f"nothing rechecked: {DATABASE}: {error}")
+        return 1
+    log(
+        f"{len(result.listed)} ads listed on {result.pages} results pages. "
+        f"{result.unreadable} results pages could not be read. {result.failed} failed requests\n"
+        f"opened {result.other_price} with another price and {result.missing} that were not "
+        f"listed. {result.older} older ads saved, {result.older_left} left"
+    )
+    return _load_and_tell(folder, result.problem)
+
+
+def _load_and_tell(folder: Path, problem: str | None) -> int:
+    """Load what a run saved, and show each problem in the terminal and as a notification."""
+
+    def log(line: str) -> None:
+        print(line, file=sys.stderr)
+
+    problems = [problem] if problem else []
     if load_pages(folder):
         problems.append("some saved ads did not load. See the terminal")
     for problem in problems:

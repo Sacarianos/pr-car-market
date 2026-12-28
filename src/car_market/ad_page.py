@@ -170,6 +170,12 @@ def _price(text: str, warnings: list[str]) -> tuple[re.Match[str] | None, str | 
     return None, text.strip(" ,") or None
 
 
+def read_price(text: str) -> int | None:
+    """The amount in a price by itself. None when there is none, or it can't be read."""
+    warnings: list[str] = []
+    return _optional_int(_price(text.strip(), warnings)[0], "price", warnings)
+
+
 def _optional_int(match: re.Match[str] | None, name: str, warnings: list[str]) -> int | None:
     if match is None:
         return None

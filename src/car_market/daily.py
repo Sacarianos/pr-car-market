@@ -2,7 +2,6 @@
 
 import base64
 import gzip
-import re
 import subprocess
 import traceback
 from collections.abc import Callable
@@ -10,7 +9,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
 
-from car_market.crawl import MAX_MISSES_IN_A_ROW, CrawlResult, Page, crawl
+from car_market.crawl import MAX_MISSES_IN_A_ROW, CrawlResult, Page, crawl, saved_ids
 
 IDS_A_DAY = 620  # How fast the site's ids went up in December 2026.
 MOST_IDS = 30 * IDS_A_DAY
@@ -27,7 +26,7 @@ $null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI, ContentT
 $kind = [Windows.UI.Notifications.ToastTemplateType]::ToastText02
 $xml = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent($kind)
 $lines = $xml.GetElementsByTagName('text')
-$null = $lines.Item(0).AppendChild($xml.CreateTextNode('Car market: daily run'))
+$null = $lines.Item(0).AppendChild($xml.CreateTextNode('Car market'))
 $null = $lines.Item(1).AppendChild($xml.CreateTextNode($text))
 $app = '{{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}}\\WindowsPowerShell\\v1.0\\powershell.exe'
 $notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app)
@@ -46,7 +45,7 @@ class DailyResult:
 
 
 def newest_ad(folder: Path) -> int | None:
-    return max(_saved(folder), default=None)
+    return max(saved_ids(folder), default=None)
 
 
 def collect(
@@ -60,7 +59,7 @@ def collect(
 ) -> DailyResult:
     """Retry the gaps of the last day, then go on until 100 ids in a row aren't ads.
     A `start` of your own passes an ad that fails every time."""
-    before = _saved(folder)
+    before = saved_ids(folder)
     start = newest - IDS_A_DAY if start is None else start
     result = CrawlResult()
     problem = None
@@ -89,7 +88,7 @@ def collect(
         where = "before the first ad" if last is None else f"at ad {last}"
         problem = f"stopped early: {type(error).__name__}: {reason}, {where}"
 
-    found = _saved(folder) - before
+    found = saved_ids(folder) - before
     if problem is None and not result.reached_end:
         left = f"more ads are left after ad {start + MOST_IDS - 1}. Run it again"
         problem = f"stopped early: {result.stopped or left}"
@@ -122,9 +121,3 @@ def _odd_pages(folder: Path, last: int) -> int:
     pages = (folder / "not_ads" / f"{ad_id}.html.gz" for ad_id in ending)
     odd = sum(MISSING_AD not in gzip.decompress(page.read_bytes()) for page in pages)
     return odd if odd > MOST_ODD_PAGES else 0
-
-
-def _saved(folder: Path) -> set[int]:
-    """Ids of the saved ads. Pages in `not_ads` are gaps."""
-    names = (re.fullmatch(r"([1-9][0-9]{0,11})\.html\.gz", path.name) for path in folder.glob("*"))
-    return {int(name[1]) for name in names if name}

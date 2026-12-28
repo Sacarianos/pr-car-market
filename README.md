@@ -22,7 +22,10 @@ make check
 `car-market daily` saves and loads the new ads since the last run. Only a person runs it, and it
 does nothing without its live option. Don't start it while another `daily` or `scrape` is running.
 
-If it stops at the same ad every day, pass that ad with `--start` and the id after it.
+`car-market recheck` looks for new prices and removed ads, and saves up to 2,000 older ads a run
+(`--old-ads`). Run it about once a week, with the same care.
+
+If the daily run stops at the same ad every day, pass that ad with `--start` and the id after it.
 
 ## Look at the data
 
