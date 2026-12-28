@@ -103,7 +103,8 @@ def load_folder(
     """Load every page not loaded yet, oldest first. A crash loads nothing.
     Tries the pages in not_ads too, because an older parser may have set a real ad aside."""
     result = LoadResult()
-    set_aside = set(folder.rglob("not_ads/*.html.gz"))
+    pages = _all_pages(folder)
+    set_aside = set(pages) - set(find_pages(folder))
 
     def failed(path: Path, error: Exception) -> None:
         line = f"{path.relative_to(folder)}: {error}"
@@ -115,7 +116,7 @@ def load_folder(
             result.warnings.append(line)
 
     found: list[tuple[str, int, Path]] = []
-    for path in [*find_pages(folder), *set_aside]:
+    for path in pages:
         try:
             found.append((_saved_at(path), _ad_id(path), path))
         except (PageError, OSError) as error:
@@ -158,12 +159,11 @@ def load_folder(
 
 def find_pages(folder: Path) -> list[Path]:
     """Saved pages in the folder and below, without the ones the collector set aside."""
-    return sorted(
-        path
-        for pattern in ("*.html", "*.html.gz")
-        for path in folder.rglob(pattern)
-        if "not_ads" not in path.relative_to(folder).parts
-    )
+    return [path for path in _all_pages(folder) if "not_ads" not in path.relative_to(folder).parts]
+
+
+def _all_pages(folder: Path) -> list[Path]:
+    return sorted(path for pattern in ("*.html", "*.html.gz") for path in folder.rglob(pattern))
 
 
 def _load_page(

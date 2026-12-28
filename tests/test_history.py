@@ -29,7 +29,7 @@ def pages(tmp_path: Path) -> Path:
     return tmp_path / "pages"
 
 
-@pytest.mark.parametrize("folder", ["not_ads", "recheck", "recheck/not_ads"])
+@pytest.mark.parametrize("folder", ["not_ads", "recheck", "recheck/not_ads", "not_ads/recheck"])
 def test_an_ad_the_site_says_is_removed_is_gone(pages: Path, tmp_path: Path, folder: str) -> None:
     db = tmp_path / "market.db"
     load_folder(pages, db)
@@ -194,3 +194,14 @@ def test_a_gone_ad_that_is_still_gone_is_counted_as_unchanged(
     result = load_folder(pages, db)
     assert (result.new, result.changed, result.unchanged) == (0, 0, 1)
     assert (result.gone, result.back) == (0, 0)
+
+
+@pytest.mark.parametrize("name", ["10000003.html", "recheck/10000003.html"])
+def test_an_uncompressed_page_in_not_ads_is_named(pages: Path, tmp_path: Path, name: str) -> None:
+    path = pages / "not_ads" / name
+    path.parent.mkdir(parents=True)
+    path.write_bytes(removed(10000003))
+    result = load_folder(pages, tmp_path / "market.db")
+    assert (result.new, result.set_aside, result.failures) == (1, 1, [])
+    assert len(result.warnings) == 1
+    assert f"not_ads/{name}: not a compressed page" in result.warnings[0]

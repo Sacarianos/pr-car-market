@@ -42,3 +42,5 @@ These cost real time in an earlier data pipeline and apply here too.
   and nothing said so. Look at what a filter leaves out, not only at what it keeps. PR #25.
 - An ad already gone and still gone on a recheck was in none of the load's counts. Work out the
   totals from what changed over the whole load, so every ad lands in one. Issue #12.
+- A page in a subfolder of `not_ads` was skipped and nothing said so, because two searches each left
+  it to the other. List the files once and split that list. Issue #12.
