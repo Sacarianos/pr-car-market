@@ -11,7 +11,7 @@ from dataclasses import dataclass, field, fields
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from car_market.ad_page import Ad, AdPageError, parse_ad
+from car_market.ad_page import Ad, AdPageError, RemovedAdError, parse_ad
 
 # Values are stored as the ad wrote them. Lists are JSON, and times are UTC.
 SCHEMA = (
@@ -83,20 +83,32 @@ class LoadResult:
     failures: list[str] = field(default_factory=list[str])
     warnings: list[str] = field(default_factory=list[str])
     warned: int = 0  # Pages with at least one warning.
-    set_aside: int = 0  # Pages in not_ads, which are never loaded.
+    set_aside: int = 0  # Pages in not_ads that didn't load.
 
 
 def load_folder(
     folder: Path, db: Path, log: Callable[[str], object] = lambda _: None
 ) -> LoadResult:
-    """Load every page not loaded yet, oldest first. A crash loads nothing."""
-    result = LoadResult(set_aside=sum(1 for _ in folder.rglob("not_ads/*.html.gz")))
+    """Load every page not loaded yet, oldest first. A crash loads nothing.
+    Tries the pages in not_ads too, because an older parser may have set a real ad aside."""
+    result = LoadResult()
+    set_aside = set(folder.rglob("not_ads/*.html.gz"))
+
+    def failed(path: Path, error: Exception) -> None:
+        line = f"{path.relative_to(folder)}: {error}"
+        if path not in set_aside:
+            result.failures.append(line)
+            return
+        result.set_aside += 1
+        if not isinstance(error, RemovedAdError):  # It could be a real ad the parser can't read.
+            result.warnings.append(line)
+
     found: list[tuple[str, int, Path]] = []
-    for path in find_pages(folder):
+    for path in [*find_pages(folder), *set_aside]:
         try:
             found.append((_saved_at(path), _ad_id(path), path))
         except (PageError, OSError) as error:
-            result.failures.append(f"{path.relative_to(folder)}: {error}")
+            failed(path, error)
 
     status: dict[int, str] = {}
     with closing(sqlite3.connect(db, isolation_level=None)) as connection:
@@ -109,7 +121,7 @@ def load_folder(
             try:
                 outcome, warnings = _load_page(connection, saved_at, ad_id, path)
             except (PageError, AdPageError, OSError) as error:
-                result.failures.append(f"{path.relative_to(folder)}: {error}")
+                failed(path, error)
             else:
                 if status.get(ad_id, "unchanged") == "unchanged":
                     status[ad_id] = outcome

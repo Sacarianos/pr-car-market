@@ -38,3 +38,5 @@ These cost real time in an earlier data pipeline and apply here too.
   in every cell, not only at the exit code. PR #23.
 - A daily run that only filled an old gap counted as finding new ads, so it ended without a warning.
   Count only ids above the last newest ad as new. PR #24.
+- Ads from dealers with a negative number were set aside as "not an ad", 34 in the first 18,600 ids,
+  and nothing said so. Look at what a filter leaves out, not only at what it keeps. PR #25.

@@ -18,6 +18,7 @@ DAY = 86_400
 MONDAY = int(datetime(2026, 12, 7, 12, tzinfo=UTC).timestamp())
 PRIVATE = (FIXTURES / "ad_private.html").read_bytes()
 DEALER = (FIXTURES / "ad_dealer.html").read_bytes()
+REMOVED = b"<span>Anuncio no disponible</span>"
 
 
 def save(folder: Path, ad_id: int, body: bytes, saved_at: int = MONDAY) -> Path:
@@ -250,6 +251,45 @@ def test_an_old_bad_page_keeps_its_own_error(tmp_path: Path) -> None:
         assert load_folder(pages, db).failures == [
             "old/10000002.html.gz: not an ad page: no AddDataLog call"
         ]
+
+
+def test_a_page_set_aside_by_mistake_loads_once_the_parser_reads_it(tmp_path: Path) -> None:
+    pages, db = tmp_path / "pages", tmp_path / "market.db"
+    save(pages, 10000002, PRIVATE)
+    save(pages / "not_ads", 10000001, DEALER, MONDAY + 5)
+    save(pages / "not_ads", 10000003, REMOVED)
+    first = load_folder(pages, db)
+    assert (first.new, first.failures, first.set_aside) == (2, [], 1)
+    assert rows(db, SEEN)[0][:3] == (10000001, "2026-12-07T12:00:05Z", "2026-12-07T12:00:05Z")
+    again = load_folder(pages, db)
+    assert (again.new, again.unchanged, again.failures, again.set_aside) == (0, 2, [], 1)
+
+
+@pytest.mark.parametrize(
+    ("ad_id", "body", "saved_at", "reason"),
+    [
+        (10000009, REMOVED, MONDAY, None),
+        (10000009, b"new design", MONDAY, "not an ad page: no AddDataLog call"),
+        (10000009, DEALER, MONDAY, "holds ad 10000001 instead"),
+        (10000002, PRIVATE.replace(b"$7,900", b"$1"), MONDAY - DAY, "older than what is loaded"),
+        (10000009, DEALER, 0, "no save time inside the file"),
+    ],
+)
+def test_a_set_aside_page_is_named_unless_the_ad_was_removed(
+    tmp_path: Path, ad_id: int, body: bytes, saved_at: int, reason: str | None
+) -> None:
+    pages, db = tmp_path / "pages", tmp_path / "market.db"
+    save(pages, 10000002, PRIVATE)
+    load_folder(pages, db)
+    before = dump(db)
+    save(pages / "not_ads", ad_id, body, saved_at)
+    result = load_folder(pages, db)
+    assert (result.new, result.changed, result.failures, result.set_aside) == (0, 0, [], 1)
+    assert [text.partition(": ")[0] for text in result.warnings] == (
+        [f"not_ads/{ad_id}.html.gz"] if reason else []
+    )
+    assert reason is None or reason in result.warnings[0]
+    assert dump(db) == before
 
 
 def test_pages_that_were_not_ads_are_left_out_and_counted(tmp_path: Path) -> None:

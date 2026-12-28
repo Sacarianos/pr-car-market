@@ -54,6 +54,20 @@ def test_private_ad() -> None:
     assert ad.photo_date == date(2026, 12, 4)
 
 
+def test_a_dealer_number_can_be_negative() -> None:
+    page = (FIXTURES / "ad_dealer.html").read_bytes()
+    assert parse_ad(page.replace(b"10000001, 501,", b"10000001, -20671,")).dealer_id == -20671
+
+
+def test_the_page_of_a_removed_ad_is_not_an_ad() -> None:
+    """It still names the ad and the dealer. A seller's own words don't count."""
+    page = (FIXTURES / "ad_dealer.html").read_bytes()
+    removed = page.replace(b"<body>", b'<body><span class="esp">Anuncio no disponible</span>')
+    with pytest.raises(AdPageError, match="Anuncio no disponible"):
+        parse_ad(removed)
+    assert parse_ad(page.replace(b"<body>", b"<body><p>Anuncio no disponible hoy</p>"))
+
+
 def test_missing_values_are_null() -> None:
     page = (
         load("ad_private")
