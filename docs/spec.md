@@ -98,7 +98,8 @@ The page has no posting date and no VIN. Trim, color, and engine appear only in 
    (what is already loaded). Dates come from the save time inside each compressed page, so first
    seen is the day we saved the ad, not the day it was posted. The file can always be rebuilt from
    the saved pages: after a parser change, delete it and load again. Pages in `not_ads/` load
-   only if the parser can now read them as their own ad. The rest are counted.
+   only if the parser can now read them as their own ad. The rest are counted, and named
+   unless the site says the ad was removed.
 5. **Report.** After each run print found, new, changed, and failed. Gone comes with the recheck.
    A Windows notification says why a run stopped early. It also says when some saved ads did not
    load, when a run found no new ads, or when it ended on pages without the site's "Anuncio no

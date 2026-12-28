@@ -11,7 +11,7 @@ from dataclasses import dataclass, field, fields
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from car_market.ad_page import Ad, AdPageError, parse_ad
+from car_market.ad_page import Ad, AdPageError, RemovedAdError, parse_ad
 
 # Values are stored as the ad wrote them. Lists are JSON, and times are UTC.
 SCHEMA = (
@@ -83,7 +83,7 @@ class LoadResult:
     failures: list[str] = field(default_factory=list[str])
     warnings: list[str] = field(default_factory=list[str])
     warned: int = 0  # Pages with at least one warning.
-    set_aside: int = 0  # Pages in not_ads that still can't be read as their ad.
+    set_aside: int = 0  # Pages in not_ads that didn't load.
 
 
 def load_folder(
@@ -95,10 +95,13 @@ def load_folder(
     set_aside = set(folder.rglob("not_ads/*.html.gz"))
 
     def failed(path: Path, error: Exception) -> None:
-        if path in set_aside:
-            result.set_aside += 1
-        else:
-            result.failures.append(f"{path.relative_to(folder)}: {error}")
+        line = f"{path.relative_to(folder)}: {error}"
+        if path not in set_aside:
+            result.failures.append(line)
+            return
+        result.set_aside += 1
+        if not isinstance(error, RemovedAdError):  # It could be a real ad the parser can't read.
+            result.warnings.append(line)
 
     found: list[tuple[str, int, Path]] = []
     for path in [*find_pages(folder), *set_aside]:
