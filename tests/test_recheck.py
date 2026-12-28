@@ -235,14 +235,19 @@ def test_a_make_over_the_limit_is_split_by_year(
     assert len(ranges) > 2
 
 
-def test_too_many_ads_in_one_year_stops_and_says_so(
+def test_too_many_ads_in_one_year_skips_only_that_and_says_so(
     site: Site, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(recheck, "LIMIT", 3)
+    have(FIRST + 3, make=60)
+    assert cli.main(["load"]) == 0
+    site.ads[FIRST + 3] = ("$7,500", 60, 2016)
+    del site.ads[FIRST]
+    site.ads[FIRST - 1] = ("$7,900", 49, 2016)
     assert run() == 1
-    assert "over the site's limit" in site.popups[0]
-    assert "2016" in site.popups[0]
-    assert site.opened == []
+    assert "Toyota 2016 is over the site's limit of 3 ads" in site.popups[0]
+    # The next make is still checked. Nothing in the first one counts as missing.
+    assert site.opened == [FIRST + 3, FIRST - 1]
 
 
 def test_a_page_that_repeats_the_first_one_is_not_trusted(
@@ -271,13 +276,14 @@ def test_a_403_stops_at_once_and_shows_a_popup(
 
 
 def test_results_that_cannot_be_read_stop_the_run(site: Site) -> None:
-    for make in range(60, 70):
-        have(FIRST + make, make=make)
-        site.ads[FIRST + make] = ("$7,900", make, 2016)
+    for make in range(60, 66):
+        for number in range(recheck.MOST_TO_PROVE_EMPTY + 1):
+            have(FIRST + make * 100 + number, make=make)
     assert cli.main(["load"]) == 0
     site.answers["Marca"] = BLOCKED
     assert run() == 1
-    assert len(site.searched) == recheck.MAX_UNREADABLE_IN_A_ROW
+    # The first make has only three ads, and all of them open, so it isn't a sign of a block.
+    assert [make for make, *_ in site.searched] == [49, 60, 61, 62, 63, 64]
     assert "can't be read" in site.popups[0]
     assert rows("SELECT * FROM gone") == []
 
@@ -307,6 +313,60 @@ def test_makes_with_every_ad_sold_do_not_stop_the_run(site: Site) -> None:
         assert site.opened == [*range(FIRST + 11, FIRST + 19), FIRST]
     assert rows("SELECT count(*) FROM gone") == [(8,)]
     assert site.popups == []
+
+
+def test_ads_that_are_up_but_not_listed_do_not_stop_the_run(site: Site) -> None:
+    for make in range(1, 9):
+        have(FIRST + 10 + make, make=make)
+        site.ads[FIRST + 10 + make] = ("$7,900", make, 2016)
+        site.unlisted.add(FIRST + 10 + make)
+    assert cli.main(["load"]) == 0
+    site.ads[FIRST] = ("$7,500", 49, 2016)
+    for _ in range(2):  # The second time, those ads were opened lately.
+        assert run() == 1
+        assert site.popups.pop() == "8 results pages could not be read. See the terminal"
+        assert site.opened == [*range(FIRST + 11, FIRST + 19), FIRST]
+
+
+def test_a_make_that_shrinks_while_it_is_read_is_still_read_whole(
+    site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(recheck, "ADS_A_PAGE", 2)
+    ask = site.results
+
+    def removed_after_the_first_page(query: dict[str, str]) -> Page:
+        answer = ask(query)
+        site.ads.pop(FIRST + 2, None)
+        return answer
+
+    monkeypatch.setattr(site, "results", removed_after_the_first_page)
+    assert run() == 0
+    assert [offset for *_, offset in site.searched] == [0, 2, 0]
+    assert site.opened == [FIRST + 2]
+    assert len(list(Path("data/searches").rglob("*.html.gz"))) == 3
+
+
+def test_older_ads_we_cannot_read_do_not_block_the_rest(
+    site: Site, capsys: pytest.CaptureFixture[str]
+) -> None:
+    older = [FIRST - 1 - number for number in range(60)]
+    unreadable = older[::4]
+    for ad_id in older:
+        site.ads[ad_id] = ("$5,000", 49, 2016)
+    for ad_id in unreadable:
+        site.answers[f"AutoNumAnuncio={ad_id}"] = BLOCKED
+    assert run("--old-ads", "30") == 0
+    assert run("--old-ads", "30") == 0
+    readable = [ad_id for ad_id in older if ad_id not in unreadable]
+    assert all((PAGES / f"{ad_id}.html.gz").exists() for ad_id in readable)
+    capsys.readouterr()
+    before = len(site.opened)
+    for _ in range(3):  # Only the unreadable ones are left: a few a run, in turns.
+        assert run() == 0
+    tried = site.opened[before:]
+    assert len(tried) == 3 * recheck.MOST_TO_TRY_AGAIN
+    assert set(tried) == set(unreadable)
+    assert "15 of them could not be read before" in capsys.readouterr().err
 
 
 def test_an_empty_search_is_not_believed_when_we_have_many_ads(site: Site) -> None:

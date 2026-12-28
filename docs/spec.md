@@ -21,7 +21,7 @@ typical prices, never seller details or copied ads.
 ## What we know about the site
 
 Checked by hand on December 2, 2026. The ad page fields were confirmed on one dealer ad and one
-private ad on December 24. The search page still needs a saved page.
+private ad on December 24, and the search page on a saved one on December 28.
 
 **First live batch**, December 24, 2026: the collector loaded 20 of 20 ads in a visible browser
 window, and all 20 parsed. 11 were new cars and 9 were used.
@@ -94,7 +94,8 @@ The page has no posting date and no VIN. Trim, color, and engine appear only in 
    listed, or, up to 2,000 a run, when we never saved it. One it opened in the last 6 days waits.
    New copies go to `data/pages/rechecks/`, one folder a run, and results pages to
    `data/searches/`. Ads newer than the last daily run are left to it, because it starts from the
-   newest saved ad. A make we have no ad from is not searched.
+   newest saved ad. A make we have no ad from is not searched. When one make and year alone reaches
+   the limit, only that one is skipped, and the run says so.
 3. **Parse.** Saved page in, typed record out. No network. Keep values as the
    ad wrote them.
 4. **Store.** `car-market load` fills one SQLite file, `data/market.db`: `ads` (latest values,
@@ -114,8 +115,8 @@ The page has no posting date and no VIN. Trim, color, and engine appear only in 
 **Crawl rules:** one request at a time, 2 seconds apart, in a visible browser window that keeps
 its own user agent. No photos or scripts. No disguise to get past a block. Stop at once on a 403.
 Never follow a redirect: count it as a miss. Back off on timeouts, 429, and 5xx, and stop after 5
-failures in a row. A recheck also stops after 5 results pages in a row it can't read, or 10 ad pages
-in a row that are neither an ad nor a removed one. The code enforces these, and only the human runs
+failures in a row. A recheck also stops after 5 results pages in a row it can't read, not counting
+a make whose own ads still open, or 10 ad pages in a row that are neither an ad nor a removed one. The code enforces these, and only the human runs
 it.
 
 **Gone:** a page saved after the ad says "Anuncio no disponible" and names that same ad. All 5,394

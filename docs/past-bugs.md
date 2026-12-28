@@ -46,3 +46,5 @@ These cost real time in an earlier data pipeline and apply here too.
   it to the other. List the files once and split that list. PR #27.
 - A make with every ad sold looked like a results page we couldn't read, so its ads were never marked
   gone, and five such makes would have stopped every run. Check what an empty answer does. PR #28.
+- Older ads we couldn't read were tried first on every run, so 10 of them would have stopped each one
+  at the same place. Put what failed before behind what was never tried, with a limit. PR #28.

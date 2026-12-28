@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from car_market.crawl import Page, Visitor, save_page, saved_ids, visit_ad
-from car_market.search_page import NoAdsError, SearchPageError, parse_search
+from car_market.search_page import NoAdsError, SearchPage, SearchPageError, parse_search
 from car_market.store import TIME_FORMAT, read_only
 
 SEARCH_URL = (
@@ -23,6 +23,7 @@ ADS_A_PAGE = 30
 LIMIT = 3_000  # The site shows no more than this for one search.
 MAX_UNREADABLE_IN_A_ROW = 5
 MAX_ODD_IN_A_ROW = 10  # Ad pages that are neither an ad nor a removed one: maybe a block.
+MOST_TO_TRY_AGAIN = 5  # Older ads whose page could not be read before.
 MOST_TO_PROVE_EMPTY = 10  # Ads to open when a search shows none, to see if they are all gone.
 DAYS_BEFORE_ASKING_AGAIN = 6  # Under a week, so a weekly run asks about every ad each time.
 
@@ -48,6 +49,7 @@ class Opened:
 class RecheckResult:
     pages: int = 0  # Results pages read.
     unreadable: int = 0
+    over_limit: list[str] = field(default_factory=list[str])  # A make and year we can't split.
     listed: set[int] = field(default_factory=set[int])
     other_price: int = 0
     missing: int = 0
@@ -83,15 +85,21 @@ def recheck(
                 result.failed = visitor.failed
             if visitor.stopped:
                 result.problem = f"stopped early: {visitor.stopped}"
-            elif result.unreadable:
-                result.problem = (
-                    f"{result.unreadable} results pages could not be read. See the terminal"
-                )
+            else:
+                result.problem = _not_whole(result)
     except Exception as error:  # A closed window or a full disk. What is saved still loads.
         log(traceback.format_exc())
         reason = (str(error).splitlines() or [""])[0]
         result.problem = f"stopped early: {type(error).__name__}: {reason}"
     return result
+
+
+def _not_whole(result: RecheckResult) -> str | None:
+    """What a run that got to its end could not check."""
+    problems = [f"{where} is over the site's limit of {LIMIT:,} ads" for where in result.over_limit]
+    if result.unreadable:
+        problems.append(f"{result.unreadable} results pages could not be read. See the terminal")
+    return ". ".join(problems) or None
 
 
 class _Run:
@@ -143,12 +151,21 @@ class _Run:
 
         saved = saved_ids(self.folder)
         # A newer ad is left to the daily run, which starts from the newest one saved.
-        older = sorted(
-            (ad_id for ad_id in self.result.listed - saved if ad_id < max(saved, default=0)),
-            reverse=True,
+        older = {ad_id for ad_id in self.result.listed - saved if ad_id < max(saved, default=0)}
+        # `load` reads these again after a parser fix, so trying them is only for a page that was
+        # bad that day. A few a run, the longest ago first, or they would block all the others.
+        tried = {
+            ad_id: page.stat().st_mtime
+            for ad_id in older
+            if (page := self.folder / "not_ads" / f"{ad_id}.html.gz").exists()
+        }
+        again = sorted(tried, key=lambda ad_id: tried[ad_id])[:MOST_TO_TRY_AGAIN]
+        self.log(
+            f"{len(older)} older ads were never saved, and {len(tried)} of them could not be read "
+            f"before. Opening up to {old_ads}"
         )
-        self.log(f"{len(older)} older ads were never saved. Opening up to {old_ads}")
-        opened = self._open(older[:old_ads], self.folder)
+        to_open = [*sorted(older - tried.keys(), reverse=True), *again]
+        opened = self._open(to_open[:old_ads], self.folder)
         self.result.older = opened.there
         self.result.older_left = len(older) - opened.total
 
@@ -164,36 +181,57 @@ class _Run:
         offset = 0
         total = 1
         while offset < total:
-            url = SEARCH_URL.format(make=make, low=low, high=high, offset=offset)
             where = f"{name} {low}-{high}, page {offset // ADS_A_PAGE + 1}"
-            page = self.visitor.get(url, where)
-            if page is None:
-                return False
-            # On disk before parsing, so a parser bug never costs us the page.
-            save_page(self.searches / f"{make}-{low}-{high}-{offset}.html.gz", page.body)
             try:
-                if page.status != 200:
-                    raise SearchPageError(f"answered {page.status}")
-                found = parse_search(page.body)
-                if found.first != offset + 1:
-                    raise SearchPageError(f"starts at ad {found.first} instead of {offset + 1}")
+                found = self._results(make, low, high, offset, where)
+                if found is None:
+                    return False
             except SearchPageError as error:
-                if offset == 0 and isinstance(error, NoAdsError) and self._empty(make, low, high):
-                    self.log(f"{where}: no ads, and ours are all gone")
-                    return True
-                if not self.visitor.stopped:
-                    self._unreadable(where, error)
-                return False
+                if offset == 0:
+                    return self._no_results(make, low, high, where, error)
+                return self._ended(make, low, high, offset, where, error)
             self.unreadable_in_a_row = 0
-            self.result.pages += 1
             prices.update(found.prices)
-            for warning in found.warnings:
-                self.log(f"{where}: {warning}")
             total = found.total
             if total >= LIMIT:
                 return self._split(make, name, low, high, prices)
             offset += ADS_A_PAGE
         return True
+
+    def _results(
+        self, make: int, low: int, high: int, offset: int, where: str, copy: str = ""
+    ) -> SearchPage | None:
+        """One page of results, or None when the run has to stop."""
+        url = SEARCH_URL.format(make=make, low=low, high=high, offset=offset)
+        page = self.visitor.get(url, where)
+        if page is None:
+            return None
+        # On disk before parsing, so a parser bug never costs us the page.
+        save_page(self.searches / f"{make}-{low}-{high}-{offset}{copy}.html.gz", page.body)
+        if page.status != 200:
+            raise SearchPageError(f"answered {page.status}")
+        found = parse_search(page.body)
+        if found.first != offset + 1:
+            raise SearchPageError(f"starts at ad {found.first} instead of {offset + 1}")
+        self.result.pages += 1
+        for warning in found.warnings:
+            self.log(f"{where}: {warning}")
+        return found
+
+    def _ended(
+        self, make: int, low: int, high: int, offset: int, where: str, error: SearchPageError
+    ) -> bool:
+        """Whether a later page failed only because ads were removed since the first one."""
+        try:
+            first = self._results(make, low, high, 0, f"{where}, first page again", "-again")
+        except SearchPageError:
+            first = None
+        if self.visitor.stopped:
+            return False
+        if first is not None and first.total <= offset:
+            return True
+        self._unreadable(where, error)
+        return False
 
     def _split(
         self,
@@ -205,7 +243,7 @@ class _Run:
     ) -> bool:
         """Search each half of the years by itself, with about as many of our ads in each."""
         if low == high:
-            self.visitor.stopped = f"{name} {low} is over the site's limit of {LIMIT:,} ads"
+            self.result.over_limit.append(f"{name} {low}")
             return False
         ours = sorted(
             ad.year for ad in self.known.values() if ad.make_id == make and low <= ad.year <= high
@@ -221,23 +259,39 @@ class _Run:
             return False
         return self._read(make, name, middle + 1, high, prices) and first
 
-    def _empty(self, make: int, low: int, high: int) -> bool:
-        """Whether a search with no ads is right, because every ad we have there is gone."""
-        ours = [
-            ad_id
+    def _no_results(
+        self, make: int, low: int, high: int, where: str, error: SearchPageError
+    ) -> bool:
+        """A first page that can't be read. If it shows no ads and every ad we have there turns
+        out to be gone, the search is just empty, and True."""
+        ours = {
+            ad_id: ad
             for ad_id, ad in self.known.items()
             if ad.make_id == make and low <= ad.year <= high and not ad.gone
-        ]
-        if len(ours) > MOST_TO_PROVE_EMPTY:
+        }
+        if not isinstance(error, NoAdsError) or len(ours) > MOST_TO_PROVE_EMPTY:
+            self._unreadable(where, error)
             return False
-        opened = self._open(ours, self.copies)
+        opened = self._open([ad_id for ad_id in ours if not ours[ad_id].asked_lately], self.copies)
         self.result.missing += opened.total
-        return opened.removed == len(ours)
+        if self.visitor.stopped:
+            return False
+        if opened.removed == len(ours):
+            self.log(f"{where}: no ads, and ours are all gone")
+            return True
+        # Pages of ads still open, so this is no sign of a block.
+        normal = opened.there + opened.removed == opened.total
+        self._unreadable(where, error, maybe_blocked=not normal)
+        return False
 
-    def _unreadable(self, where: str, error: SearchPageError) -> None:
+    def _unreadable(
+        self, where: str, error: SearchPageError, *, maybe_blocked: bool = True
+    ) -> None:
         self.result.unreadable += 1
-        self.unreadable_in_a_row += 1
         self.log(f"{where}: {error}")
+        if not maybe_blocked:
+            return
+        self.unreadable_in_a_row += 1
         if self.unreadable_in_a_row == MAX_UNREADABLE_IN_A_ROW:
             self.visitor.stopped = (
                 f"{MAX_UNREADABLE_IN_A_ROW} results pages in a row can't be read, ending at "
