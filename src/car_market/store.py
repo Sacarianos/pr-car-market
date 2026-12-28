@@ -60,6 +60,15 @@ SCHEMA = (
         PRIMARY KEY (ad_id, saved_at)
     ) STRICT
     """,
+    # When we first saw the ad gone, and when we saw it again, if we did.
+    """
+    CREATE TABLE IF NOT EXISTS gone (
+        ad_id INTEGER NOT NULL REFERENCES ads,
+        gone_at TEXT NOT NULL,
+        back_at TEXT,
+        PRIMARY KEY (ad_id, gone_at)
+    ) STRICT
+    """,
 )
 AD_COLUMNS = [f.name for f in fields(Ad)]
 PAGES_BETWEEN_PROGRESS_LINES = 1000
@@ -80,6 +89,8 @@ class LoadResult:
     new: int = 0
     changed: int = 0
     unchanged: int = 0
+    gone: int = 0  # Not gone before this load, and gone after it.
+    back: int = 0
     failures: list[str] = field(default_factory=list[str])
     warnings: list[str] = field(default_factory=list[str])
     warned: int = 0  # Pages with at least one warning.
@@ -90,9 +101,11 @@ def load_folder(
     folder: Path, db: Path, log: Callable[[str], object] = lambda _: None
 ) -> LoadResult:
     """Load every page not loaded yet, oldest first. A crash loads nothing.
-    Tries the pages in not_ads too, because an older parser may have set a real ad aside."""
+    Tries the pages in not_ads too: one may show that an ad is gone, or be a real ad that an
+    older parser set aside."""
     result = LoadResult()
-    set_aside = set(folder.rglob("not_ads/*.html.gz"))
+    pages = _all_pages(folder)
+    set_aside = set(pages) - set(find_pages(folder))
 
     def failed(path: Path, error: Exception) -> None:
         line = f"{path.relative_to(folder)}: {error}"
@@ -104,7 +117,7 @@ def load_folder(
             result.warnings.append(line)
 
     found: list[tuple[str, int, Path]] = []
-    for path in [*find_pages(folder), *set_aside]:
+    for path in pages:
         try:
             found.append((_saved_at(path), _ad_id(path), path))
         except (PageError, OSError) as error:
@@ -117,6 +130,7 @@ def load_folder(
         for table in SCHEMA:
             connection.execute(table)
         check_columns(connection)
+        gone_before = _gone(connection)
         for done, (saved_at, ad_id, path) in enumerate(sorted(found), start=1):
             try:
                 outcome, warnings = _load_page(connection, saved_at, ad_id, path)
@@ -129,23 +143,28 @@ def load_folder(
                 result.warnings += [f"{path.relative_to(folder)}: {text}" for text in warnings]
             if done % PAGES_BETWEEN_PROGRESS_LINES == 0:
                 log(f"{done} of {len(found)} pages")
+        gone_now = _gone(connection)
         connection.execute("COMMIT")
 
+    newly_gone = gone_now - gone_before
+    result.gone = len(newly_gone)
+    result.back = len(gone_before - gone_now)
     outcomes = list(status.values())
     result.new = outcomes.count("new")
     result.changed = outcomes.count("changed")
-    result.unchanged = outcomes.count("unchanged")
+    result.unchanged = sum(
+        outcome == "unchanged" and ad_id not in newly_gone for ad_id, outcome in status.items()
+    )
     return result
 
 
 def find_pages(folder: Path) -> list[Path]:
     """Saved pages in the folder and below, without the ones the collector set aside."""
-    return sorted(
-        path
-        for pattern in ("*.html", "*.html.gz")
-        for path in folder.rglob(pattern)
-        if "not_ads" not in path.relative_to(folder).parts
-    )
+    return [path for path in _all_pages(folder) if "not_ads" not in path.relative_to(folder).parts]
+
+
+def _all_pages(folder: Path) -> list[Path]:
+    return sorted(path for pattern in ("*.html", "*.html.gz") for path in folder.rglob(pattern))
 
 
 def _load_page(
@@ -160,6 +179,10 @@ def _load_page(
         raise PageError("damaged file") from error
     try:
         ad = parse_ad(html)
+    except RemovedAdError as error:
+        if _mark_gone(connection, saved_at, ad_id, error.ad_id):
+            return "unchanged", ()
+        raise
     except AdPageError:
         raise
     except Exception as error:  # One odd page must never cost us the rest of the load.
@@ -168,10 +191,10 @@ def _load_page(
         raise PageError(f"holds ad {ad.ad_id} instead")
 
     before = connection.execute(
-        f"SELECT last_seen, {', '.join(AD_COLUMNS)} FROM ads WHERE ad_id = ?", (ad_id,)
+        f"SELECT {', '.join(AD_COLUMNS)} FROM ads WHERE ad_id = ?", (ad_id,)
     ).fetchone()
-    if before is not None and saved_at < before[0]:
-        raise PageError("older than what is loaded for this ad: delete the database and load again")
+    if before is not None:
+        _check_order(connection, saved_at, ad_id)
 
     values = tuple(_to_sql(getattr(ad, name)) for name in AD_COLUMNS)
     if before is None:
@@ -186,6 +209,9 @@ def _load_page(
             f"UPDATE ads SET {assignments}, last_seen = ? WHERE ad_id = ?",
             (*values, saved_at, ad_id),
         )
+        connection.execute(
+            "UPDATE gone SET back_at = ? WHERE ad_id = ? AND back_at IS NULL", (saved_at, ad_id)
+        )
     last_price = connection.execute(
         "SELECT price FROM price_history WHERE ad_id = ? ORDER BY seen_at DESC LIMIT 1", (ad_id,)
     ).fetchone()
@@ -199,7 +225,36 @@ def _load_page(
     connection.execute("INSERT INTO pages VALUES (?, ?)", key)
     if before is None:
         return "new", ad.warnings
-    return "unchanged" if before[1:] == values else "changed", ad.warnings
+    return "unchanged" if before == values else "changed", ad.warnings
+
+
+def _mark_gone(
+    connection: sqlite3.Connection, saved_at: str, ad_id: int, named: int | None
+) -> bool:
+    """Only the site saying so about this very ad counts. False if we never saw the ad before."""
+    if named is not None and named != ad_id:
+        raise PageError(f"holds ad {named} instead")
+    ad = connection.execute("SELECT first_seen FROM ads WHERE ad_id = ?", (ad_id,)).fetchone()
+    if ad is None or saved_at < ad[0]:
+        return False
+    if named is None:
+        raise PageError("says an ad is removed but doesn't say which ad")
+    _check_order(connection, saved_at, ad_id)
+    already = "SELECT 1 FROM gone WHERE ad_id = ? AND back_at IS NULL"
+    if not connection.execute(already, (ad_id,)).fetchone():
+        connection.execute("INSERT INTO gone VALUES (?, ?, NULL)", (ad_id, saved_at))
+    connection.execute("INSERT INTO pages VALUES (?, ?)", (ad_id, saved_at))
+    return True
+
+
+def _gone(connection: sqlite3.Connection) -> set[int]:
+    return {row[0] for row in connection.execute("SELECT ad_id FROM gone WHERE back_at IS NULL")}
+
+
+def _check_order(connection: sqlite3.Connection, saved_at: str, ad_id: int) -> None:
+    query = "SELECT max(saved_at) FROM pages WHERE ad_id = ?"
+    if saved_at < connection.execute(query, (ad_id,)).fetchone()[0]:
+        raise PageError("older than what is loaded for this ad: delete the database and load again")
 
 
 @contextmanager
