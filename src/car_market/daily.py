@@ -98,7 +98,7 @@ def collect(
             f"{odd} of the last {MAX_MISSES_IN_A_ROW} pages, up to ad {last}, are not the site's "
             "usual missing ad page: it may be blocking or have changed"
         )
-    elif problem is None and not found:
+    elif problem is None and not any(ad_id > newest for ad_id in found):
         problem = f"no new ads after ad {newest}"
     gaps = sum(ad_id < newest for ad_id in found)
     return DailyResult(len(found), gaps, result.failed, problem)

@@ -184,6 +184,16 @@ def test_no_new_ads_is_a_warning(site: Site) -> None:
     assert site.popups == [f"no new ads after ad {NEWEST}"]
 
 
+def test_a_filled_gap_is_not_a_new_ad(site: Site, capsys: pytest.CaptureFixture[str]) -> None:
+    gap = NEWEST - 5
+    (PAGES / f"{gap}.html.gz").unlink()
+    site.ads = {gap}
+    assert run() == 1
+    assert site.popups == [f"no new ads after ad {NEWEST}"]
+    assert saved(gap)
+    assert "1 ads found, 1 of them recent gaps" in capsys.readouterr().err
+
+
 def test_a_run_that_never_reaches_the_end_says_so(
     site: Site, monkeypatch: pytest.MonkeyPatch
 ) -> None:
