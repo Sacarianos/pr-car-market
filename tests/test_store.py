@@ -252,6 +252,39 @@ def test_an_old_bad_page_keeps_its_own_error(tmp_path: Path) -> None:
         ]
 
 
+def test_a_page_set_aside_by_mistake_loads_once_the_parser_reads_it(tmp_path: Path) -> None:
+    pages, db = tmp_path / "pages", tmp_path / "market.db"
+    save(pages, 10000002, PRIVATE)
+    save(pages / "not_ads", 10000001, DEALER, MONDAY + 5)
+    save(pages / "not_ads", 10000003, b"gone")
+    first = load_folder(pages, db)
+    assert (first.new, first.failures, first.set_aside) == (2, [], 1)
+    assert rows(db, SEEN)[0][:3] == (10000001, "2026-12-07T12:00:05Z", "2026-12-07T12:00:05Z")
+    again = load_folder(pages, db)
+    assert (again.new, again.unchanged, again.failures, again.set_aside) == (0, 2, [], 1)
+
+
+@pytest.mark.parametrize(
+    ("ad_id", "body", "saved_at"),
+    [
+        (10000009, DEALER, MONDAY),  # Holds another ad.
+        (10000002, PRIVATE.replace(b"$7,900", b"$1"), MONDAY - DAY),  # Older than what is loaded.
+        (10000009, DEALER, 0),  # No save time.
+    ],
+)
+def test_a_set_aside_page_that_cannot_load_is_only_counted(
+    tmp_path: Path, ad_id: int, body: bytes, saved_at: int
+) -> None:
+    pages, db = tmp_path / "pages", tmp_path / "market.db"
+    save(pages, 10000002, PRIVATE)
+    load_folder(pages, db)
+    before = dump(db)
+    save(pages / "not_ads", ad_id, body, saved_at)
+    result = load_folder(pages, db)
+    assert (result.new, result.changed, result.failures, result.set_aside) == (0, 0, [], 1)
+    assert dump(db) == before
+
+
 def test_pages_that_were_not_ads_are_left_out_and_counted(tmp_path: Path) -> None:
     save(tmp_path / "pages", 10000002, PRIVATE)
     save(tmp_path / "pages" / "not_ads", 10000003, b"gone")
