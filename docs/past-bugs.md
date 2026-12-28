@@ -34,3 +34,5 @@ These cost real time in an earlier data pipeline and apply here too.
   changes. Match the whole expected form, and warn on anything else. PR #20.
 - "en stock 2018" and "todo stock 50000 millas" were read as stock numbers, so different cars could
   look like repeats. Accept only a marked number or one shaped like T1234567. PR #21.
+- A notebook chart failed to draw and Jupyter still called the run a success. Look for error output
+  in every cell, not only at the exit code. PR #23.

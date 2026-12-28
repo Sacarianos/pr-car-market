@@ -4,7 +4,7 @@
 
 Collect every vehicle ad on clasificadosonline.com once a day, keep the history, then build a
 website that shows what the market looks like for a model and year. Phase 1 is the collector.
-A notebook looks at the data next. The website gets its own spec after we see real data.
+`notebooks/market.ipynb` looks at the data. The website gets its own spec after we see real data.
 
 The project is personal and non-commercial. The site goes public only later, with totals and
 typical prices, never seller details or copied ads.
@@ -135,6 +135,10 @@ Every ad found is saved. These rules only decide what the analysis counts.
 - Start in a Jupyter notebook. Cleaning and price math live in tested code that a website can
   reuse. A notebook is never committed with its results, because the repo is public.
 - Show dealer and private prices side by side. Nobody sees sale prices, so say "asking price".
+- Compare used cars only, and show the middle price with the range that holds the middle half. Under
+  5 ads, show the count and no price.
+- Dealers ask more for the same model mostly because their cars are newer. Compare the same model
+  and year, or show the middle year of each side.
 
 ## Issues
 

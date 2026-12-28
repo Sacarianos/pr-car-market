@@ -25,3 +25,9 @@ repos:
         entry: uv run ruff check --fix --exit-non-zero-on-fix
         language: system
         types: [python]
+      - id: notebook-results
+        name: no notebook results
+        entry: uv run pytest -q tests/test_notebook.py -k committed
+        language: system
+        files: \.ipynb$
+        pass_filenames: false

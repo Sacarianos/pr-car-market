@@ -13,7 +13,17 @@ dependencies = [
 car-market = "car_market.cli:main"
 
 [dependency-groups]
-dev = ["pip-audit", "pyright[nodejs]", "pytest", "pytest-cov", "pytest-socket", "ruff"]
+dev = [
+    "altair<6",  # JupyterLab 4 cannot draw version 6 charts.
+    "jupyterlab",
+    "pandas",
+    "pip-audit",
+    "pyright[nodejs]",
+    "pytest",
+    "pytest-cov",
+    "pytest-socket",
+    "ruff",
+]
 
 [build-system]
 requires = ["hatchling"]
