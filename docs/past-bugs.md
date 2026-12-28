@@ -37,4 +37,4 @@ These cost real time in an earlier data pipeline and apply here too.
 - A notebook chart failed to draw and Jupyter still called the run a success. Look for error output
   in every cell, not only at the exit code. PR #23.
 - A daily run that only filled an old gap counted as finding new ads, so it ended without a warning.
-  Count only ids above the last newest ad as new. Issue #11.
+  Count only ids above the last newest ad as new. PR #24.
