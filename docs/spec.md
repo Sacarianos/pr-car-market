@@ -100,9 +100,9 @@ The page has no posting date and no VIN. Trim, color, and engine appear only in 
    the saved pages: after a parser change, delete it and load again. Pages in `not_ads/` are
    counted but never loaded.
 5. **Report.** After each run print found, new, changed, and failed. Gone comes with the recheck.
-   A Windows notification says why a run stopped early. It also says when a run found no new ads,
-   or ended on pages without the site's "Anuncio no disponible", because a block or a new page
-   design would look like that.
+   A Windows notification says why a run stopped early. It also says when some saved ads did not
+   load, when a run found no new ads, or when it ended on pages without the site's "Anuncio no
+   disponible", because a block or a new page design would look like that.
 
 **Crawl rules:** one request at a time, 2 seconds apart, in a visible browser window that keeps
 its own user agent. No photos or scripts. No disguise to get past a block. Stop at once on a 403.
