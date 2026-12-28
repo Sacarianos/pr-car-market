@@ -135,7 +135,7 @@ def load_folder(
             except (PageError, AdPageError, OSError) as error:
                 failed(path, error)
             else:
-                if status.get(ad_id, "unchanged") in {"unchanged", "gone"}:
+                if status.get(ad_id, "unchanged") == "unchanged":
                     status[ad_id] = outcome
                 result.warned += bool(warnings)
                 result.warnings += [f"{path.relative_to(folder)}: {text}" for text in warnings]
@@ -144,12 +144,15 @@ def load_folder(
         gone_now = _gone(connection)
         connection.execute("COMMIT")
 
-    result.gone = len(gone_now - gone_before)
+    newly_gone = gone_now - gone_before
+    result.gone = len(newly_gone)
     result.back = len(gone_before - gone_now)
     outcomes = list(status.values())
     result.new = outcomes.count("new")
     result.changed = outcomes.count("changed")
-    result.unchanged = outcomes.count("unchanged")
+    result.unchanged = sum(
+        outcome == "unchanged" and ad_id not in newly_gone for ad_id, outcome in status.items()
+    )
     return result
 
 
@@ -177,7 +180,7 @@ def _load_page(
         ad = parse_ad(html)
     except RemovedAdError as error:
         if _mark_gone(connection, saved_at, ad_id, error.ad_id):
-            return "gone", ()
+            return "unchanged", ()
         raise
     except AdPageError:
         raise

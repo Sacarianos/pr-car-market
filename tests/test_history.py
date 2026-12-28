@@ -179,3 +179,18 @@ def test_an_ad_gone_and_back_in_one_load_is_still_counted(
     result = load_folder(pages, db)
     assert (result.changed, result.unchanged) == counted
     assert (result.gone, result.back) == (0, 0)
+
+
+@pytest.mark.parametrize("back_between", [False, True])
+def test_a_gone_ad_that_is_still_gone_is_counted_as_unchanged(
+    pages: Path, tmp_path: Path, back_between: bool
+) -> None:
+    db = tmp_path / "market.db"
+    save(pages / "a", 10000002, removed(10000002), TUESDAY)
+    load_folder(pages, db)
+    if back_between:
+        save(pages / "b", 10000002, PRIVATE, WEDNESDAY)
+    save(pages / "c", 10000002, removed(10000002), THURSDAY)
+    result = load_folder(pages, db)
+    assert (result.new, result.changed, result.unchanged) == (0, 0, 1)
+    assert (result.gone, result.back) == (0, 0)
