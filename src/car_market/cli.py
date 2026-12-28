@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from dataclasses import asdict, fields
 from pathlib import Path
 
-from car_market import __version__, daily
+from car_market import __version__, daily, history
 from car_market.ad_page import Ad, AdPageError, parse_ad
 from car_market.clean import clean_ads, summary
 from car_market.crawl import crawl
@@ -146,6 +146,7 @@ def load_pages(folder: Path) -> int:
         f"pages: {len(result.failures)} failed, {result.warned} with warnings, "
         f"{result.set_aside} in not_ads left out"
     )
+    log(f"{result.gone} ads gone, {result.back} back")
     return 1 if result.failures else 0
 
 
@@ -154,7 +155,7 @@ def report() -> int:
         print(f"no database at {DATABASE}: run car-market load first", file=sys.stderr)
         return 1
     try:
-        print(summary(clean_ads(DATABASE)))
+        print(f"{summary(clean_ads(DATABASE))}\n\n{history.summary(history.changes(DATABASE))}")
     except (StoreError, sqlite3.Error) as error:
         print(f"no report: {DATABASE}: {error}", file=sys.stderr)
         return 1

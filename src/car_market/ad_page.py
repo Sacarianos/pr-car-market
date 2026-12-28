@@ -21,7 +21,11 @@ class AdPageError(ValueError):
 
 
 class RemovedAdError(AdPageError):
-    """The site says the ad isn't available."""
+    """The site says the ad isn't available. `ad_id` is the ad the page names, if any."""
+
+    def __init__(self, ad_id: int | None) -> None:
+        super().__init__("not an ad page: Anuncio no disponible")
+        self.ad_id = ad_id
 
 
 @dataclass(frozen=True)
@@ -54,10 +58,10 @@ class Ad:
 def parse_ad(html: bytes) -> Ad:
     # A few footer bytes are not valid windows-1252, so a strict decode would reject every page.
     source = html.decode("windows-1252", errors="replace")
-    if re.search(r">\s*Anuncio no disponible\s*</span>", source):
-        raise RemovedAdError("not an ad page: Anuncio no disponible")
     # Some dealers have a negative number.
     ids = re.search(r"AddDataLog\(\s*1\s*,\s*(\d+)\s*,\s*(-?\d+)\s*,", source)
+    if re.search(r">\s*Anuncio no disponible\s*</span>", source):
+        raise RemovedAdError(int(ids[1]) if ids else None)
     if ids is None:
         raise AdPageError("not an ad page: no AddDataLog call")
     soup = BeautifulSoup(source, "html.parser")

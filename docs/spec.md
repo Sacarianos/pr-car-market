@@ -94,13 +94,15 @@ The page has no posting date and no VIN. Trim, color, and engine appear only in 
 3. **Parse.** Saved page in, typed record out. No network. Keep values as the
    ad wrote them.
 4. **Store.** `car-market load` fills one SQLite file, `data/market.db`: `ads` (latest values,
-   first seen, last seen), `price_history` (a row when a price we could read changes), and `pages`
-   (what is already loaded). Dates come from the save time inside each compressed page, so first
+   first seen, last seen), `price_history` (a row when a price we could read changes), `gone`
+   (when an ad was first seen gone, and when it came back), and `pages` (what is already loaded).
+   Dates come from the save time inside each compressed page, so first
    seen is the day we saved the ad, not the day it was posted. The file can always be rebuilt from
    the saved pages: after a parser change, delete it and load again. Pages in `not_ads/` load
    only if the parser can now read them as their own ad. The rest are counted, and named
    unless the site says the ad was removed.
-5. **Report.** After each run print found, new, changed, and failed. Gone comes with the recheck.
+5. **Report.** After each run print found, new, changed, failed, gone, and back.
+   `car-market report` shows how many ads changed price, ask less or more now, and are gone.
    A Windows notification says why a run stopped early. It also says when some saved ads did not
    load, when a run found no new ads, or when it ended on pages without the site's "Anuncio no
    disponible", because a block or a new page design would look like that.
@@ -110,9 +112,9 @@ its own user agent. No photos or scripts. No disguise to get past a block. Stop 
 Never follow a redirect: count it as a miss. Back off on timeouts, 429, and 5xx, and stop after 5
 failures in a row. The code enforces these, and only the human runs it.
 
-**Gone:** the ad page says it is no longer available. We need a saved removed ad to see how that
-looks. A 403, a timeout, or a page we can't parse never marks an ad as gone. Gone does not mean
-sold.
+**Gone:** a page saved after the ad says "Anuncio no disponible" and names that same ad. All 5,394
+such pages saved by December 28, 2026 name their ad. A 403, a timeout, or a page we can't parse never
+marks an ad as gone. Gone does not mean sold, so its last asking price still counts in the analysis.
 
 **Seller contact details:** names, phones, and emails are public in the ads, so the collector may
 store them. All scraped data, saved pages included, stays local in `data/`, which Git ignores.
@@ -158,5 +160,4 @@ The work and its order are in the GitHub issues under #3. Each one lists what bl
 ## Open questions
 
 - Do search pages show prices? That decides how rechecks work.
-- What does a removed ad look like?
 - What counts as a good deal, and which trends to show. Decide after seeing real data.

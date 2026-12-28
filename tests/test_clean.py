@@ -310,6 +310,12 @@ def test_the_report_counts_each_rule(
         "      0  mileage too high for its age\n"
         "      0  new with no mileage\n"
         "      2  ads left with mileage\n"
+        "\n"
+        "Since we first saw each ad, of every kind\n"
+        "      0  changed price\n"
+        "      0  ask less now\n"
+        "      0  ask more now\n"
+        "      0  gone, sold or not\n"
     )
 
 
