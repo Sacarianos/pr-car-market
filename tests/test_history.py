@@ -166,3 +166,16 @@ def test_the_report_on_a_database_from_before_says_what_to_run(
     assert "run car-market load" in capsys.readouterr().err
     assert main(["load", str(pages)]) == 0
     assert main(["report"]) == 0
+
+
+@pytest.mark.parametrize(("price", "counted"), [("$7,500", (1, 0)), ("$7,900", (0, 1))])
+def test_an_ad_gone_and_back_in_one_load_is_still_counted(
+    pages: Path, tmp_path: Path, price: str, counted: tuple[int, int]
+) -> None:
+    db = tmp_path / "market.db"
+    load_folder(pages, db)
+    save(pages / "a", 10000002, removed(10000002), TUESDAY)
+    save(pages / "b", 10000002, cheaper(price), WEDNESDAY)
+    result = load_folder(pages, db)
+    assert (result.changed, result.unchanged) == counted
+    assert (result.gone, result.back) == (0, 0)

@@ -135,7 +135,7 @@ def load_folder(
             except (PageError, AdPageError, OSError) as error:
                 failed(path, error)
             else:
-                if status.get(ad_id, "unchanged") == "unchanged":
+                if status.get(ad_id, "unchanged") in {"unchanged", "gone"}:
                     status[ad_id] = outcome
                 result.warned += bool(warnings)
                 result.warnings += [f"{path.relative_to(folder)}: {text}" for text in warnings]
