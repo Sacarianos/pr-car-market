@@ -130,14 +130,15 @@ def visit_ad(visitor: Visitor, folder: Path, ad_id: int) -> Visit | None:
     target = folder / f"{ad_id}.html.gz"
     unchecked = folder / "not_ads" / target.name
     save_page(unchecked, page.body)
-    visit = _check(page, ad_id)
+    visit = check_page(page, ad_id)
     if visit.problem is None:
         unchecked.replace(target)
     visitor.log(f"{ad_id}: {visit.problem or 'saved'}")
     return visit
 
 
-def _check(page: Page, ad_id: int) -> Visit:
+def check_page(page: Page, ad_id: int) -> Visit:
+    """Whether a page is this ad, says this ad was removed, or neither."""
     if page.status != 200:
         return Visit(f"answered {page.status}")
     try:

@@ -62,3 +62,5 @@ These cost real time in an earlier data pipeline and apply here too.
   looked at nothing proves nothing. PR #28.
 - If the site ignored the years, splitting a full make would have sent 4,055 searches, and none
   would have looked wrong. Limit every kind of request, not only the common one. PR #28.
+- Older ads the site once called not available were limited like pages we couldn't read, so 5 a run
+  were filled in. Look at what a saved page says, not only at which folder it is in. PR #28.

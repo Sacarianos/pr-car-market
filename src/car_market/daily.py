@@ -26,7 +26,7 @@ $null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI, ContentT
 $kind = [Windows.UI.Notifications.ToastTemplateType]::ToastText02
 $xml = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent($kind)
 $lines = $xml.GetElementsByTagName('text')
-$null = $lines.Item(0).AppendChild($xml.CreateTextNode('Car market'))
+$null = $lines.Item(0).AppendChild($xml.CreateTextNode('Car market: {run}'))
 $null = $lines.Item(1).AppendChild($xml.CreateTextNode($text))
 $app = '{{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}}\\WindowsPowerShell\\v1.0\\powershell.exe'
 $notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app)
@@ -103,9 +103,10 @@ def collect(
     return DailyResult(len(found), gaps, result.failed, problem)
 
 
-def notify(text: str) -> str | None:
-    """Show a Windows notification from WSL. Returns why it couldn't, if so."""
-    script = POPUP.format(text=base64.b64encode(text.encode()).decode())
+def notify(run: str, text: str) -> str | None:
+    """Show a Windows notification from WSL, with the name of the run in its title.
+    Returns why it couldn't, if so."""
+    script = POPUP.format(run=run, text=base64.b64encode(text.encode()).decode())
     encoded = base64.b64encode(script.encode("utf-16-le")).decode()
     command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded]
     try:

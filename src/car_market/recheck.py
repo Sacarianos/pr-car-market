@@ -2,6 +2,7 @@
 Only ads that seem to have changed are opened. The database decides nothing here: it is filled
 later from the saved pages, and only an ad's own page can mark it gone."""
 
+import gzip
 import traceback
 from collections import defaultdict
 from collections.abc import Callable
@@ -10,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from car_market.crawl import Page, Visitor, save_page, saved_ids, visit_ad
+from car_market.crawl import Page, Visitor, check_page, save_page, saved_ids, visit_ad
 from car_market.search_page import NoAdsError, SearchPage, SearchPageError, parse_search
 from car_market.store import TIME_FORMAT, PageError, page_time, read_only
 
@@ -65,7 +66,8 @@ class RecheckResult:
     listed: set[int] = field(default_factory=set[int])
     other_price: int = 0
     missing: int = 0
-    not_opened: int = 0  # Changed or missing ads past the most to open in one run.
+    # Changed or missing ads past the most to open in one run.
+    not_opened: set[int] = field(default_factory=set[int])
     odd: int = 0  # Opened ads whose page could not be read.
     newly_odd: int = 0  # The ones of ours that opened well before.
     held_back: int = 0  # Changed or missing ads that failed before, not tried in this run.
@@ -129,7 +131,7 @@ def not_whole(result: RecheckResult) -> str | None:
         )
     if result.not_opened:
         problems.append(
-            f"{result.not_opened:,} changed or missing ads were left, because one run opens "
+            f"{len(result.not_opened):,} changed or missing ads were left, because one run opens "
             f"{MOST_TO_OPEN:,} at most. Run it again within {DAYS_BEFORE_ASKING_AGAIN} days"
         )
     return ". ".join(problems) or None
@@ -195,22 +197,28 @@ class _Run:
         # One of ours may be in `not_ads` only, loaded from there after a parser fix.
         never_saved = self.result.listed - saved - self.known.keys()
         older = {ad_id for ad_id in never_saved if ad_id < max(saved, default=0)}
+        not_ads = {
+            ad_id: page
+            for ad_id in older
+            if (page := self.folder / "not_ads" / f"{ad_id}.html.gz").exists()
+        }
         # `load` reads these again after a parser fix, so trying them is only for a page that was
         # bad that day. A few a run, the longest ago first, or they would block all the others.
         tried = {
             ad_id: page.stat().st_mtime
-            for ad_id in older
-            if (page := self.folder / "not_ads" / f"{ad_id}.html.gz").exists()
+            for ad_id, page in not_ads.items()
+            if not _says_removed(page, ad_id)
         }
         self.log(
             f"{len(older)} older ads were never saved, and {len(tried)} of them could not be read "
             f"before. Opening up to {old_ads}"
         )
-        never_tried = sorted(older - tried.keys(), reverse=True)[:old_ads]
-        opened = self._open(never_tried, self.folder)
+        to_fill = sorted(older - tried.keys(), key=lambda ad_id: (ad_id in not_ads, -ad_id))
+        to_fill = to_fill[:old_ads]
+        opened = self._open(to_fill, self.folder)
         self.result.older = opened.there
         self.result.older_left = len(older) - opened.total
-        older_again = sorted(tried, key=lambda ad_id: tried[ad_id])[: old_ads - len(never_tried)]
+        older_again = sorted(tried, key=lambda ad_id: tried[ad_id])[: old_ads - len(to_fill)]
         again = {ad_id: tried[ad_id] for ad_id in older_again}
         again |= {ad_id: self.failed_before[ad_id] for ad_id in self.again}
         for ad_id in sorted(again, key=lambda ad_id: again[ad_id])[:MOST_TO_TRY_AGAIN]:
@@ -431,7 +439,7 @@ class _Run:
         opened = self._open(ids, self.copies)
         self.result.newly_odd += opened.odd
         if not self.visitor.stopped:
-            self.result.not_opened += len(ids) - opened.total
+            self.result.not_opened |= set(ids) - self.opened
         return opened
 
     def _open(self, ids: list[int], folder: Path) -> Opened:
@@ -457,6 +465,14 @@ class _Run:
                 )
         self.result.odd += opened.odd
         return opened
+
+
+def _says_removed(path: Path, ad_id: int) -> bool:
+    """Whether a saved page says this very ad was removed. False when it can't be read."""
+    try:
+        return check_page(Page(200, gzip.decompress(path.read_bytes())), ad_id).removed
+    except Exception:
+        return False
 
 
 def _failed_before(folder: Path, known: dict[int, KnownAd]) -> dict[int, float]:

@@ -100,9 +100,13 @@ def site(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Site:
     def open_browser() -> Generator[Callable[[str], Page | None]]:
         yield fake.fetch
 
+    def notify(run: str, text: str) -> None:
+        assert run == "recheck"
+        fake.popups.append(text)
+
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(browser, "open_browser", open_browser)
-    monkeypatch.setattr(daily, "notify", fake.popups.append)
+    monkeypatch.setattr(daily, "notify", notify)
     monkeypatch.setattr("time.sleep", fake.waits.append)
     for ad_id in (FIRST, FIRST + 1, FIRST + 2):
         fake.ads[ad_id] = ("$7,900", 49, 2016)
@@ -375,6 +379,25 @@ def test_older_ads_we_cannot_read_do_not_block_the_rest(
     assert "15 of them could not be read before" in capsys.readouterr().err
 
 
+def test_older_ads_that_were_only_not_available_are_filled_in(
+    site: Site, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The daily run can ask for an id before its ad is up. That page is not a failure."""
+    early = [FIRST - 1 - number for number in range(recheck.MOST_TO_TRY_AGAIN + 3)]
+    for ad_id in early:
+        removed = site.fetch(f"?AutoNumAnuncio={ad_id}")
+        assert removed is not None
+        save_at(PAGES / "not_ads", ad_id, removed.body, 1_760_000_000)
+    never_asked, bad = FIRST - 50, FIRST - 51
+    save_at(PAGES / "not_ads", bad, BLOCKED.body, 1_760_000_000)
+    for ad_id in (*early, never_asked, bad):
+        site.ads[ad_id] = ("$5,000", 49, 2016)
+    site.asked.clear()
+    assert run() == 0
+    assert site.opened == [never_asked, *early, bad]
+    assert "1 of them could not be read before" in capsys.readouterr().err
+
+
 def test_an_empty_search_is_not_believed_when_we_have_many_ads(site: Site) -> None:
     for number in range(recheck.MOST_TO_PROVE_EMPTY + 1):
         have(FIRST + 10 + number, make=60)
@@ -489,6 +512,20 @@ def test_a_run_opens_no_more_than_its_limit(
     # The ones just opened are not asked about again, so the next run gets to the rest.
     assert run() == 0
     assert site.opened == [FIRST, FIRST + 1, FIRST + 2, FIRST - 1]
+
+
+def test_ads_left_at_the_limit_are_counted_once(
+    site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The limit is reached while a few ads are opened to confirm the prices of a make."""
+    monkeypatch.setattr(recheck, "MOST_TO_OPEN", 2)
+    for number in range(20):
+        have(FIRST + 10 + number, make=48)
+        site.ads[FIRST + 10 + number] = ("$7,500", 48, 2016)
+    assert cli.main(["load"]) == 0
+    assert run() == 1
+    assert len(site.opened) == 2
+    assert site.popups[0].startswith("18 changed or missing ads were left")
 
 
 def test_a_removed_page_of_another_ad_does_not_prove_a_make_empty(site: Site) -> None:

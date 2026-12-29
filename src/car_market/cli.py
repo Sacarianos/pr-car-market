@@ -100,7 +100,7 @@ def daily_live(folder: Path, start: int | None) -> int:
         f"{result.found} ads found, {result.gaps_filled} of them recent gaps. "
         f"{result.failed} failed requests"
     )
-    return _load_and_tell(folder, result.problem)
+    return _load_and_tell("daily run", folder, result.problem)
 
 
 def recheck_live(folder: Path, old_ads: int) -> int:
@@ -130,10 +130,10 @@ def recheck_live(folder: Path, old_ads: int) -> int:
         f"failed before wait for another run. {result.unproven} searches showed "
         "no ads, and we have none there to check that with"
     )
-    return _load_and_tell(folder, result.problem)
+    return _load_and_tell("recheck", folder, result.problem)
 
 
-def _load_and_tell(folder: Path, problem: str | None) -> int:
+def _load_and_tell(run: str, folder: Path, problem: str | None) -> int:
     """Load what a run saved, and show each problem in the terminal and as a notification."""
 
     def log(line: str) -> None:
@@ -144,7 +144,7 @@ def _load_and_tell(folder: Path, problem: str | None) -> int:
         problems.append("some saved ads did not load. See the terminal")
     for problem in problems:
         log(problem)
-        if reason := daily.notify(problem):
+        if reason := daily.notify(run, problem):
             log(f"no Windows notification: {reason}")
     return 1 if problems else 0
 
