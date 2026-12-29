@@ -8,6 +8,7 @@ from statistics import median, quantiles
 
 from car_market.clean import CleanAd
 from car_market.store import read_only
+from car_market.trims import MODELS
 
 FEWEST_PRICES = 5  # With fewer, one odd car moves the middle price too much.
 
@@ -62,6 +63,22 @@ class SellerPrices:
     private_year: float | None
 
 
+@dataclass(frozen=True)
+class TrimCount:
+    make: str
+    model: str
+    ads: int
+    known: int
+    unknown: int
+
+
+@dataclass(frozen=True)
+class TrimPrices:
+    trim: str | None  # None for the ads that don't say, or name more than one.
+    prices: PriceRange
+    middle_year: float | None
+
+
 def count_models(ads: Iterable[CleanAd]) -> list[ModelCount]:
     """The ads that count, per model, most first."""
     models: defaultdict[tuple[int, int], list[CleanAd]] = defaultdict(list)
@@ -111,6 +128,31 @@ def seller_prices(ads: Iterable[CleanAd], by_year: bool = False) -> list[SellerP
         rows,
         key=lambda row: (-row.dealer.ads - row.private.ads, row.make, row.model, row.year or 0),
     )
+
+
+def count_trims(ads: Iterable[CleanAd]) -> list[TrimCount]:
+    """How many ads name their trim, for the models that have a list of trims."""
+    groups: defaultdict[tuple[int, int], list[CleanAd]] = defaultdict(list)
+    for ad in ads:
+        if ad.counts and (ad.make_id, ad.model_id) in MODELS:
+            groups[ad.make_id, ad.model_id].append(ad)
+    rows: list[TrimCount] = []
+    for group in groups.values():
+        known = sum(ad.trim is not None for ad in group)
+        rows.append(TrimCount(group[0].make, group[0].model, len(group), known, len(group) - known))
+    return sorted(rows, key=lambda row: (-row.ads, row.make, row.model))
+
+
+def trim_prices(ads: Iterable[CleanAd]) -> list[TrimPrices]:
+    """Asking prices per trim, for the used cars of one model. Ads of unknown trim come last."""
+    groups: defaultdict[str | None, list[CleanAd]] = defaultdict(list)
+    for ad in used_with_price(ads):
+        groups[ad.trim].append(ad)
+    rows = [
+        TrimPrices(trim, price_range(_prices(group)), _middle_year(group))
+        for trim, group in groups.items()
+    ]
+    return sorted(rows, key=lambda row: (row.trim is None, -row.prices.ads, row.trim or ""))
 
 
 def used_with_price(ads: Iterable[CleanAd]) -> list[CleanAd]:

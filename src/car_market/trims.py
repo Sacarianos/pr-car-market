@@ -1,0 +1,289 @@
+"""Find an ad's trim, like LE or Limited, in its title and description. Only the 10 models with the
+most ads have a list. No trim, or more than one, is None: never a guess."""
+
+import re
+import unicodedata
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+
+# These are also Spanish words ("se vende", "es del 2019"), sizes, or letters. They count only
+# right after the model's name, and only before something that can follow a trim.
+SHORT = {"CE", "ES", "GT", "L", "LE", "LS", "S", "SE", "SL", "SR", "ST", "SV", "X", "XL"}
+
+# What can stand between the model and its trim, besides a number.
+BETWEEN = [
+    "2WD",
+    "4WD",
+    "4X2",
+    "4X4",
+    "AWD",
+    "CAB",
+    "CABINA",
+    "CLASSIC",
+    "CREW",
+    "DOBLE",
+    "FWD",
+    "HATCH",
+    "HATCHBACK",
+    "HB",
+    "HIBRIDA",
+    "HIBRIDO",
+    "HYBRID",
+    "NEW",
+    "PHEV",
+    "SEDAN",
+    "TIPO",
+    "TYPE",
+    "UNLIMITED",
+]
+# What can stand after a short trim, besides a number, a sign, another trim, or the end.
+AFTER = [
+    "ACCESS",
+    "ANO",
+    "AUT",
+    "AUTOMATICA",
+    "AUTOMATICO",
+    "BACK",
+    "BLACK",
+    "BLANCA",
+    "BLANCO",
+    "CAJA",
+    "CAJON",
+    "CLEAN",
+    "COLOR",
+    "COMO",
+    "CON",
+    "COYOTE",
+    "ECO",
+    "EDITION",
+    "EN",
+    "EXCELENTE",
+    "FULL",
+    "GRIS",
+    "HEV",
+    "HYBRIDA",
+    "INMACULADA",
+    "LONGBED",
+    "MIDNIGHT",
+    "MILLAJE",
+    "MILLAS",
+    "MOTOR",
+    "NEGRA",
+    "NEGRO",
+    "NIGHTSHADE",
+    "NITIDA",
+    "NITIDO",
+    "NUEVA",
+    "NUEVO",
+    "PACKAGE",
+    "PANORAMICA",
+    "PARA",
+    "PIEL",
+    "PLUS",
+    "POCO",
+    "PREMIUM",
+    "RED",
+    "ROJA",
+    "ROJO",
+    "SOLO",
+    "STANDARD",
+    "STD",
+    "SUNROOF",
+    "SUPERCAB",
+    "TOURING",
+    "V6",
+]
+
+
+@dataclass(frozen=True)
+class Model:
+    names: tuple[str, ...]  # As sellers write it, wrong spellings too.
+    trims: tuple[str, ...]
+    # Other ways to write a trim.
+    also: Mapping[str, str] = field(default_factory=dict[str, str])
+    # A version, and the trim it is a version of. With both in an ad, the version is the trim.
+    versions: Mapping[str, str] = field(default_factory=dict[str, str])
+    other_cars: tuple[str, ...] = ()  # Models that sellers file under this one.
+    sport_is_another_car: bool = False
+
+
+# By the site's make and model ids.
+MODELS = {
+    (49, 717): Model(
+        ("COROLLA", "CORROLLA"),
+        ("L", "LE", "XLE", "S", "SE", "XSE", "FX", "CE", "XRS"),
+        other_cars=("COROLLA CROSS", "COROLLA IM", "GR COROLLA", "COROLLA GR"),
+    ),
+    (18, 982): Model(
+        ("F150", "F 150"),
+        (
+            *("XL", "STX", "XLT", "LARIAT", "KING RANCH", "PLATINUM", "LIMITED", "TREMOR"),
+            *("RAPTOR", "RAPTOR R", "LOBO", "HARLEY DAVIDSON"),
+        ),
+        versions={"RAPTOR R": "RAPTOR", "LOBO": "STX"},
+    ),
+    (49, 713): Model(
+        ("TACOMA",),
+        (
+            *("SR", "SR5", "PRERUNNER", "TRD SPORT", "TRD OFF ROAD", "TRD PRO", "LIMITED"),
+            *("TRAILHUNTER", "X RUNNER"),
+        ),
+        also={"TRDSPORT": "TRD SPORT", "TRD OFFROAD": "TRD OFF ROAD", "PRE RUNNER": "PRERUNNER"},
+    ),
+    (49, 709): Model(
+        ("RAV4", "RAV 4"),
+        (
+            *("L", "LE", "XLE", "XLE PREMIUM", "SE", "XSE", "LIMITED", "ADVENTURE", "SPORT"),
+            *("TRD OFF ROAD", "WOODLAND", "PRIME"),
+        ),
+        also={"TRD OFFROAD": "TRD OFF ROAD"},
+        versions={"XLE PREMIUM": "XLE"},
+    ),
+    (89, 1860): Model(
+        ("1500",),
+        (
+            *("TRADESMAN", "EXPRESS", "ST", "SLT", "BIG HORN", "WARLOCK", "SPORT"),
+            *("REBEL", "LARAMIE", "LONGHORN", "LIMITED", "TUNGSTEN", "RHO", "TRX"),
+        ),
+        also={
+            "BIGHORN": "BIG HORN",
+            "LONE STAR": "BIG HORN",
+            "LONG HORN": "LONGHORN",
+            "LIMITED LONGHORN": "LONGHORN",
+        },
+        versions={"LONGHORN": "LARAMIE"},
+    ),
+    (36, 893): Model(
+        ("ROGUE", "ROUGE", "ROUGUE", "ROGU"),
+        ("S", "SV", "SL", "PLATINUM", "DARK ARMOR", "ROCK CREEK"),
+        versions={"DARK ARMOR": "SV", "ROCK CREEK": "SV"},
+        other_cars=("ROGUE SPORT",),
+    ),
+    (35, 1198): Model(
+        ("OUTLANDER",),
+        (
+            *("ES", "SE", "SEL", "LE", "LS", "XLS", "GT", "BLACK EDITION", "TRAIL EDITION"),
+            *("PLATINUM EDITION", "RALLIART"),
+        ),
+        versions={"BLACK EDITION": "SE"},
+        sport_is_another_car=True,
+    ),
+    (26, 1097): Model(
+        ("WRANGLER",),
+        (
+            *("SE", "X", "SPORT", "SPORT S", "WILLYS", "SAHARA", "RUBICON", "RUBICON X"),
+            *("RUBICON 392", "MOAB", "ALTITUDE", "HIGH ALTITUDE"),
+        ),
+        versions={
+            "HIGH ALTITUDE": "SAHARA",
+            "SPORT S": "SPORT",
+            "WILLYS": "SPORT",
+            "RUBICON X": "RUBICON",
+            "RUBICON 392": "RUBICON",
+        },
+    ),
+    (26, 1091): Model(
+        ("GRAND CHEROKEE", "GRAN CHEROKEE", "GRANDCHEROKEE", "GRAND CHEROKEE L", "GRAN CHEROKEE L"),
+        (
+            *("LAREDO", "ALTITUDE", "LIMITED", "OVERLAND", "HIGH ALTITUDE", "SUMMIT"),
+            *("SUMMIT RESERVE", "TRAILHAWK", "SRT", "TRACKHAWK"),
+        ),
+        also={"ALTITUD": "ALTITUDE", "SRT8": "SRT"},
+        versions={"ALTITUDE": "LAREDO", "SUMMIT RESERVE": "SUMMIT"},
+    ),
+    (22, 1057): Model(
+        ("TUCSON",),
+        ("GLS", "SE", "SEL", "VALUE", "SPORT", "NIGHT", "N LINE", "XRT", "LIMITED", "ULTIMATE"),
+    ),
+}
+
+
+def find_trim(make_id: int, model_id: int, title: str, description: str | None) -> str | None:
+    """The one trim an ad names, or None."""
+    model = MODELS.get((make_id, model_id))
+    if model is None:
+        return None
+    parts = [_words(title), _words(description or "")]
+    if any(_places(parts[0], car.split()) for car in model.other_cars):
+        return None
+    found = _trims(model, parts[0], is_title=True) | _trims(model, parts[1], is_title=False)
+    found -= {base for version, base in model.versions.items() if version in found}
+    sport = model.sport_is_another_car and any(
+        words[place : place + 1] == ["SPORT"]
+        for words, is_title in ((parts[0], True), (parts[1], False))
+        for place in _after_model(model, words, is_title=is_title)
+    )
+    if len(found) > 1:
+        return None
+    trim = next(iter(found), None)
+    if sport:
+        return f"SPORT {trim}" if trim else "SPORT"
+    return trim
+
+
+def _words(text: str) -> list[str]:
+    """Capital letters and numbers as words, and each sign by itself. No accents, or MÁS would
+    leave an S. Dashes go, so OFF-ROAD and OFF ROAD are the same."""
+    plain = unicodedata.normalize("NFKD", text.upper())
+    plain = "".join(letter for letter in plain if not unicodedata.combining(letter))
+    return re.findall(r"[^\W_]+|[^\w\s-]", plain)
+
+
+def _trims(model: Model, words: list[str], *, is_title: bool) -> set[str]:
+    """A description also names parts, like "aros Raptor", and other cars. So a trim counts there
+    only right after the model's name. In a title, only a short one has to."""
+    names = {trim: trim for trim in model.trims} | dict(model.also)
+    starts = _after_model(model, words, is_title=is_title)
+    found: set[str] = set()
+    used: set[int] = set()  # Longest first, so TRD SPORT is never also SPORT.
+    for name in sorted(names, key=lambda name: -len(name.split())):
+        size = len(name.split())
+        for place in _places(words, name.split()):
+            taken = set(range(place, place + size))
+            fits = place in starts or (is_title and name not in SHORT)
+            if name in SHORT:
+                fits = fits and _can_end(words, place + size, names)
+            if fits and not taken & used:
+                used |= taken
+                found.add(names[name])
+    return found
+
+
+def _after_model(model: Model, words: list[str], *, is_title: bool) -> set[int]:
+    """Every place where a trim could stand: right after the model, or after a year and such.
+    A title can start with the trim, because the site already shows the model."""
+    ends = {
+        place + len(name.split()) for name in model.names for place in _places(words, name.split())
+    }
+    starts: set[int] = set()
+    for place in ends | ({0} if is_title else set[int]()):
+        starts.add(place)
+        while place < len(words) and _can_stand_between(model, words[place]):
+            place += 1
+            starts.add(place)
+    return starts
+
+
+def _can_stand_between(model: Model, word: str) -> bool:
+    return (
+        word in BETWEEN
+        or word.isdecimal()
+        or word in {"/", "|", ","}
+        or (model.sport_is_another_car and word == "SPORT")
+    )
+
+
+def _can_end(words: list[str], place: int, trims: Iterable[str]) -> bool:
+    if place == len(words):
+        return True
+    word = words[place]
+    return (
+        not word.isalpha()
+        or word in {*BETWEEN, *AFTER}
+        or word in {trim.split()[0] for trim in trims}
+    )
+
+
+def _places(words: list[str], name: list[str]) -> list[int]:
+    size = len(name)
+    return [at for at in range(len(words) - size + 1) if words[at : at + size] == name]

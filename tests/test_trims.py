@@ -1,0 +1,118 @@
+"""The trim of an ad, from made-up titles and descriptions."""
+
+from pathlib import Path
+
+import pytest
+from test_clean import database
+
+from car_market.clean import clean_ads
+from car_market.market import PriceRange, TrimCount, TrimPrices, count_trims, trim_prices
+from car_market.trims import MODELS, find_trim
+
+COROLLA, F150, TACOMA, RAV4 = (49, 717), (18, 982), (49, 713), (49, 709)
+RAM, ROGUE, OUTLANDER = (89, 1860), (36, 893), (35, 1198)
+WRANGLER, CHEROKEE, TUCSON = (26, 1097), (26, 1091), (22, 1057)
+
+
+def test_ten_models_have_a_list() -> None:
+    ten = {COROLLA, F150, TACOMA, RAV4, RAM, ROGUE, OUTLANDER, WRANGLER, CHEROKEE, TUCSON}
+    assert set(MODELS) == ten
+
+
+@pytest.mark.parametrize(
+    ("model", "title", "trim"),
+    [
+        (COROLLA, "Toyota Corolla LE 2024", "LE"),
+        (COROLLA, "2025 TOYOTA COROLLA HATCHBACK SE", "SE"),
+        (COROLLA, "Corolla 2010 tipo S $7,500", "S"),
+        (COROLLA, "COROLLA / LE / SOLO 11MIL MILLAS", "LE"),
+        (COROLLA, "SE", "SE"),
+        (COROLLA, "XSE", "XSE"),
+        (F150, "FORD F-150 XL 4X4", "XL"),
+        (F150, "Ford F150 King Ranch", "KING RANCH"),
+        (TACOMA, "Tacoma TRD Off-Road 2022", "TRD OFF ROAD"),
+        (TACOMA, "Toyota Tacoma TRDSPORT", "TRD SPORT"),
+        (RAV4, "Toyota Rav 4 LE 2016", "LE"),
+        (RAM, "RAM BIGHORN 1500", "BIG HORN"),
+        (ROGUE, "Nissan Rouge SV 2023", "SV"),
+        (CHEROKEE, "Jeep Grand Cherokee L Limited 2021", "LIMITED"),
+        (TUCSON, "Hyundai Tucson SEL", "SEL"),
+    ],
+)
+def test_a_trim_in_the_title(model: tuple[int, int], title: str, trim: str) -> None:
+    assert find_trim(*model, title, None) == trim
+
+
+@pytest.mark.parametrize(
+    ("model", "title"),
+    [
+        (COROLLA, "Toyota Corolla 2018"),
+        (COROLLA, "Se vende Toyota Corolla 2018"),
+        (COROLLA, "Toyota Corolla 2018 se vende"),
+        (COROLLA, "Corolla 2014 std se cambia"),
+        (COROLLA, "Corolla le falta el motor"),
+        (COROLLA, "El auto más vendido"),  # Without its accent, MÁS must not leave an S.
+        (COROLLA, "Toyota Corolla 2022 1.8 L"),
+        (COROLLA, "Toyota Corolla LE o SE"),  # Two trims.
+        (COROLLA, "Toyota Corolla Cross LE 2022"),  # Another car.
+        (OUTLANDER, "Outlander es ideal para la familia"),
+        (TACOMA, "Toyota Tacoma TRD 4x4"),  # It doesn't say which TRD.
+        (WRANGLER, "Jeep Wrangler Sahara Rubicon"),
+    ],
+)
+def test_no_trim_or_two_is_unknown(model: tuple[int, int], title: str) -> None:
+    assert find_trim(*model, title, None) is None
+
+
+def test_a_version_wins_over_the_trim_it_is_made_from() -> None:
+    assert find_trim(*RAV4, "RAV4 XLE", "Toyota RAV4 XLE Premium 2024") == "XLE PREMIUM"
+    assert find_trim(*ROGUE, "Rogue SV 2026", "Nissan Rogue Dark Armor") == "DARK ARMOR"
+    assert find_trim(*WRANGLER, "Wrangler Sport S 2024", None) == "SPORT S"
+
+
+def test_an_outlander_sport_is_never_mixed_with_the_bigger_outlander() -> None:
+    assert find_trim(*OUTLANDER, "Mitsubishi Outlander SE 2024", None) == "SE"
+    assert find_trim(*OUTLANDER, "Mitsubishi Outlander Sport 2024 SE", None) == "SPORT SE"
+    assert find_trim(*OUTLANDER, "Mitsubishi Outlander Sport 2024", None) == "SPORT"
+
+
+@pytest.mark.parametrize(
+    ("description", "trim"),
+    [
+        ("Toyota Corolla SE 2018, un dueño", "SE"),
+        ("Corolla 2018 XSE", "XSE"),
+        ("Tiene aros XSE y motor nuevo", None),  # A part of another trim.
+        ("Se vende. El Corolla se ve nuevo", None),
+        ("Tenemos RAV4 XLE y Tacoma SR5", None),
+        (None, None),
+    ],
+)
+def test_the_description_counts_only_right_after_the_model(
+    description: str | None, trim: str | None
+) -> None:
+    assert find_trim(*COROLLA, "Toyota Corolla 2018", description) == trim
+
+
+def test_a_title_and_a_description_that_disagree_are_unknown() -> None:
+    assert find_trim(*COROLLA, "Toyota Corolla LE", "Toyota Corolla SE 2018") is None
+
+
+def test_other_models_have_no_trims() -> None:
+    assert find_trim(49, 1, "Toyota Camry LE", None) is None
+
+
+def test_each_trim_has_its_own_count_and_price(tmp_path: Path) -> None:
+    corolla = {"make_id": 49, "model_id": 717}
+    le = [corolla | {"title": "Corolla LE", "price": 10_000 + 1_000 * n} for n in range(5)]
+    se = corolla | {"title": "Corolla SE", "price": 20_000, "year": 2020}
+    unknown = [corolla | {"price": 15_000}] * 6
+    no_price = corolla | {"title": "Corolla SE", "price": None}
+    camry = {"title": "Camry LE"}  # No list for it, so it's not in the counts.
+    ads = clean_ads(database(tmp_path, *le, se, *unknown, no_price, camry))
+    assert [ad.trim for ad in ads] == ["LE"] * 5 + ["SE"] + [None] * 6 + ["SE", None]
+    assert count_trims(ads) == [TrimCount("Toyota", "Corolla", ads=13, known=7, unknown=6)]
+    assert trim_prices([ad for ad in ads if ad.model_id == 717]) == [
+        TrimPrices("LE", PriceRange(5, 11_000, 12_000, 13_000), 2018),
+        TrimPrices("SE", PriceRange(1, None, None, None), 2020),
+        TrimPrices(None, PriceRange(6, 15_000, 15_000, 15_000), 2018),
+    ]
