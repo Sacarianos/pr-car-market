@@ -52,3 +52,7 @@ These cost real time in an earlier data pipeline and apply here too.
   goes missing everywhere is an error, and a run needs a limit on its requests. PR #28.
 - One full make and year turned off the search for removed ads in all its other years. When a part
   fails, keep what the other parts found. PR #28.
+- A blocked results page passed as an empty search where we had no ads to check it with: "all of
+  ours are gone" is also true of none. Handle zero by itself, and report it. PR #28.
+- Our own ads that opened to a page we couldn't read counted as opened fine and were tried first
+  every run. Count them apart, say so, and leave them for the end. PR #28.

@@ -492,5 +492,69 @@ def test_a_removed_page_of_another_ad_does_not_prove_a_make_empty(site: Site) ->
     other = b"<script>AddDataLog(1, 123, 0, 2, 4);</script><span>Anuncio no disponible</span>"
     site.answers[f"AutoNumAnuncio={FIRST + 3}"] = Page(200, other)
     assert run() == 1
-    assert site.popups == ["1 results pages could not be read. See the terminal"]
+    assert site.popups == [
+        "1 results pages could not be read. See the terminal. "
+        "1 of our ads opened to a page we could not read. See the terminal"
+    ]
     assert rows("SELECT * FROM gone") == []
+
+
+def test_an_empty_part_we_cannot_check_is_said_out_loud(
+    site: Site, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Split by year, the older half has none of our ads that could prove it empty."""
+    monkeypatch.setattr(recheck, "LIMIT", 4)
+    site.ads[FIRST - 1] = ("$5,000", 49, 1999)
+    site.answers["FromYear=0&ToYear=2015"] = BLOCKED
+    assert run() == 0
+    printed = capsys.readouterr().err
+    assert "1 searches showed no ads, and we have none there to check that with" in printed
+    assert "ours are all gone" not in printed
+    assert "not fully read" in printed
+
+
+def test_a_parser_crash_on_one_results_page_does_not_stop_the_rest(
+    site: Site, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    have(FIRST + 3, make=60)
+    site.ads[FIRST + 3] = ("$7,500", 60, 2016)
+    assert cli.main(["load"]) == 0
+    total = b"1 al 3 de " + b"9" * 5000
+    site.answers["Marca=49"] = Page(200, RESULTS.encode().replace(b"1 al 3 de 3", total))
+    assert run() == 1
+    assert site.opened == [FIRST + 3]
+    assert "Toyota 0-" in capsys.readouterr().err.split("the parser crashed: ValueError")[0]
+    assert site.popups == ["1 results pages could not be read. See the terminal"]
+
+
+def test_our_ads_that_open_to_a_bad_page_are_named_once_and_do_not_block_the_rest(
+    site: Site, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bad = list(range(FIRST + 10, FIRST + 19))
+    for ad_id in bad:
+        have(ad_id)
+        site.unlisted.add(ad_id)
+        site.ads[ad_id] = ("$7,900", 49, 2016)
+        site.answers[f"AutoNumAnuncio={ad_id}"] = BLOCKED
+    assert cli.main(["load"]) == 0
+    assert run() == 1
+    assert site.popups == ["9 of our ads opened to a page we could not read. See the terminal"]
+    # Two more go bad: 11 in a row would stop the run if all of them were opened each time.
+    for ad_id in (FIRST, FIRST + 1):
+        site.unlisted.add(ad_id)
+        site.answers[f"AutoNumAnuncio={ad_id}"] = BLOCKED
+    site.popups.clear()
+    before = len(site.opened)
+    assert run() == 1
+    assert site.popups == ["2 of our ads opened to a page we could not read. See the terminal"]
+    assert site.opened[before : before + 2] == [FIRST, FIRST + 1]
+    assert len(site.opened) == before + 2 + recheck.MOST_TO_TRY_AGAIN
+    capsys.readouterr()
+    assert run() == 0  # Already told. A few are tried again, in turns, until one opens.
+    assert "5 ads opened to a page we could not read" in capsys.readouterr().err
+    site.answers.clear()
+    for _ in range(3):
+        assert run() == 0
+    before = len(site.opened)
+    assert run() == 0
+    assert len(site.opened) == before

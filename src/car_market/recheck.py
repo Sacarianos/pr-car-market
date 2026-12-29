@@ -12,7 +12,7 @@ from pathlib import Path
 
 from car_market.crawl import Page, Visitor, save_page, saved_ids, visit_ad
 from car_market.search_page import NoAdsError, SearchPage, SearchPageError, parse_search
-from car_market.store import TIME_FORMAT, read_only
+from car_market.store import TIME_FORMAT, PageError, page_time, read_only
 
 SEARCH_URL = (
     "https://www.clasificadosonline.com/UDTransListingADV.asp?Marca={make}&Key=&Modelo=0"
@@ -23,7 +23,7 @@ ADS_A_PAGE = 30
 LIMIT = 3_000  # The site shows no more than this for one search.
 MAX_UNREADABLE_IN_A_ROW = 5
 MAX_ODD_IN_A_ROW = 10  # Ad pages that are neither an ad nor a removed one: maybe a block.
-MOST_TO_TRY_AGAIN = 5  # Older ads whose page could not be read before.
+MOST_TO_TRY_AGAIN = 5  # Ads whose page could not be read before.
 MOST_TO_PROVE_EMPTY = 10  # Ads to open when a search shows none, to see if they are all gone.
 MOST_TO_OPEN = 3_000  # Ads in one run, of every kind. About 2.5 hours.
 FEWEST_PRICES_TO_JUDGE = 20  # With fewer ads in a make, half of them can really change price.
@@ -38,6 +38,7 @@ class KnownAd:
     price: int | None
     gone: bool
     asked_lately: bool  # A recheck opened it in the last days.
+    last_loaded: str  # When we saved the newest page of it we could read.
 
 
 @dataclass
@@ -46,16 +47,24 @@ class Opened:
     there: int = 0
     removed: int = 0
 
+    @property
+    def odd(self) -> int:
+        """Pages that are neither the ad nor a removed one."""
+        return self.total - self.there - self.removed
+
 
 @dataclass
 class RecheckResult:
     pages: int = 0  # Results pages read.
     unreadable: int = 0
+    unproven: int = 0  # Searches with no ads, where none of our ads can prove it.
     over_limit: list[str] = field(default_factory=list[str])  # A make and year we can't split.
     listed: set[int] = field(default_factory=set[int])
     other_price: int = 0
     missing: int = 0
     not_opened: int = 0  # Changed or missing ads past the most to open in one run.
+    odd: int = 0  # Opened ads whose page could not be read.
+    newly_odd: int = 0  # The ones of ours that opened well before.
     older: int = 0
     older_left: int | None = None  # None when the run ended before counting them.
     failed: int = 0
@@ -102,6 +111,10 @@ def _not_whole(result: RecheckResult) -> str | None:
     problems = [f"{where} is over the site's limit of {LIMIT:,} ads" for where in result.over_limit]
     if result.unreadable:
         problems.append(f"{result.unreadable} results pages could not be read. See the terminal")
+    if result.newly_odd:
+        problems.append(
+            f"{result.newly_odd} of our ads opened to a page we could not read. See the terminal"
+        )
     if result.not_opened:
         problems.append(
             f"{result.not_opened:,} changed or missing ads were left, because one run opens "
@@ -132,6 +145,8 @@ class _Run:
         self.unreadable_in_a_row = 0
         self.odd_in_a_row = 0
         self.opened: set[int] = set()
+        self.failed_before = _failed_before(folder, known)
+        self.again: set[int] = set()  # The ones of them that this run has a reason to open.
 
     def go(self, old_ads: int) -> None:
         makes: defaultdict[int, list[int]] = defaultdict(list)
@@ -172,15 +187,24 @@ class _Run:
             for ad_id in older
             if (page := self.folder / "not_ads" / f"{ad_id}.html.gz").exists()
         }
-        again = sorted(tried, key=lambda ad_id: tried[ad_id])[:MOST_TO_TRY_AGAIN]
         self.log(
             f"{len(older)} older ads were never saved, and {len(tried)} of them could not be read "
             f"before. Opening up to {old_ads}"
         )
-        to_open = [*sorted(older - tried.keys(), reverse=True), *again]
-        opened = self._open(to_open[:old_ads], self.folder)
+        never_tried = sorted(older - tried.keys(), reverse=True)[:old_ads]
+        opened = self._open(never_tried, self.folder)
         self.result.older = opened.there
         self.result.older_left = len(older) - opened.total
+        older_again = sorted(tried, key=lambda ad_id: tried[ad_id])[: old_ads - len(never_tried)]
+        again = {ad_id: tried[ad_id] for ad_id in older_again}
+        again |= {ad_id: self.failed_before[ad_id] for ad_id in self.again}
+        for ad_id in sorted(again, key=lambda ad_id: again[ad_id])[:MOST_TO_TRY_AGAIN]:
+            if ad_id in self.known:
+                self._open([ad_id], self.copies)
+                continue
+            opened = self._open([ad_id], self.folder)
+            self.result.older += opened.there
+            self.result.older_left -= opened.total
 
     def _read(
         self,
@@ -226,7 +250,13 @@ class _Run:
         save_page(self.searches / f"{make}-{low}-{high}-{offset}{copy}.html.gz", page.body)
         if page.status != 200:
             raise SearchPageError(f"answered {page.status}")
-        found = parse_search(page.body)
+        try:
+            found = parse_search(page.body)
+        except SearchPageError:
+            raise
+        except Exception as error:  # A parser bug costs this page, not the whole run.
+            crash = f"the parser crashed: {type(error).__name__}: {error}"
+            raise SearchPageError(crash) from error
         if found.first != offset + 1:
             raise SearchPageError(f"starts at ad {found.first} instead of {offset + 1}")
         self.result.pages += 1
@@ -279,7 +309,8 @@ class _Run:
         self, make: int, low: int, high: int, where: str, error: SearchPageError
     ) -> bool:
         """A first page that can't be read. If it shows no ads and every ad we have there turns
-        out to be gone, the search is just empty, and True."""
+        out to be gone, the search is just empty, and True. With none of ours there, a block would
+        look the same, so it is counted as not proven."""
         ours = {
             ad_id: ad
             for ad_id, ad in self.known.items()
@@ -287,6 +318,10 @@ class _Run:
         }
         if not isinstance(error, NoAdsError) or len(ours) > MOST_TO_PROVE_EMPTY:
             self._unreadable(where, error)
+            return False
+        if not ours:
+            self.result.unproven += 1
+            self.log(f"{where}: {error}, and we have none there to check that with")
             return False
         opened = self._open_ours([ad_id for ad_id in ours if not ours[ad_id].asked_lately])
         self.result.missing += opened.total
@@ -342,8 +377,12 @@ class _Run:
         return not (listed or ad.gone or ad.asked_lately or ad_id in self.opened)
 
     def _open_ours(self, ids: list[int]) -> Opened:
-        """Save a new copy of ads we already have."""
+        """Save a new copy of ads we already have. The ones that failed before wait for the end,
+        or enough of them would stop every run at the same place."""
+        self.again |= {ad_id for ad_id in ids if ad_id in self.failed_before}
+        ids = [ad_id for ad_id in ids if ad_id not in self.failed_before]
         opened = self._open(ids, self.copies)
+        self.result.newly_odd += opened.odd
         if not self.visitor.stopped:
             self.result.not_opened += len(ids) - opened.total
         return opened
@@ -368,7 +407,23 @@ class _Run:
                     f"{MAX_ODD_IN_A_ROW} pages in a row were neither an ad nor a removed one, "
                     f"ending at ad {ad_id}: the site may be blocking or have changed"
                 )
+        self.result.odd += opened.odd
         return opened
+
+
+def _failed_before(folder: Path, known: dict[int, KnownAd]) -> dict[int, float]:
+    """When we last tried the ads whose newest copy could not be read."""
+    failed: dict[int, float] = {}
+    for path in (folder / "rechecks").glob("*/not_ads/*.html.gz"):
+        ad = known.get(int(name)) if (name := path.name.partition(".")[0]).isdecimal() else None
+        try:
+            # `load` takes a removed page too, so only one it could not read is newer than its last.
+            if ad is None or page_time(path) <= ad.last_loaded:
+                continue
+        except PageError:  # Not a page we saved.
+            continue
+        failed[int(name)] = max(failed.get(int(name), 0), path.stat().st_mtime)
+    return failed
 
 
 def _known_ads(db: Path, now: datetime) -> dict[int, KnownAd]:
@@ -376,11 +431,13 @@ def _known_ads(db: Path, now: datetime) -> dict[int, KnownAd]:
     query = """
         SELECT ad_id, make_id, make, year, price,
             EXISTS (SELECT 1 FROM gone WHERE gone.ad_id = ads.ad_id AND back_at IS NULL),
-            (SELECT count(*) > 1 AND max(saved_at) >= ? FROM pages WHERE pages.ad_id = ads.ad_id)
+            (SELECT count(*) > 1 AND max(saved_at) >= ? FROM pages WHERE pages.ad_id = ads.ad_id),
+            (SELECT max(saved_at) FROM pages WHERE pages.ad_id = ads.ad_id)
         FROM ads ORDER BY ad_id
     """
     with read_only(db) as connection:
         rows = connection.execute(query, (lately,)).fetchall()
     return {
-        row[0]: KnownAd(*row[1:5], gone=bool(row[5]), asked_lately=bool(row[6])) for row in rows
+        row[0]: KnownAd(*row[1:5], gone=bool(row[5]), asked_lately=bool(row[6]), last_loaded=row[7])
+        for row in rows
     }

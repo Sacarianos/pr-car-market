@@ -170,5 +170,6 @@ The work and its order are in the GitHub issues under #3. Each one lists what bl
 - Do the results leave out ads without a price? About 7% of ours have none. If so, each is opened
   once a week. The first recheck will show it.
 - What does a search with no ads look like? Until we know, the recheck opens the ads we have there,
-  10 at most, and believes the search only if they are all removed.
+  10 at most, and believes the search only if they are all removed. With none of ours there it
+  counts the search as not proven.
 - What counts as a good deal, and which trends to show. Decide after seeing real data.

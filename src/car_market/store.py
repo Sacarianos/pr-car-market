@@ -120,7 +120,7 @@ def load_folder(
     found: list[tuple[str, int, Path]] = []
     for path in pages:
         try:
-            found.append((_saved_at(path), _ad_id(path), path))
+            found.append((page_time(path), _ad_id(path), path))
         except (PageError, OSError) as error:
             failed(path, error)
 
@@ -284,7 +284,7 @@ def _ad_id(path: Path) -> int:
     return int(match[1])
 
 
-def _saved_at(path: Path) -> str:
+def page_time(path: Path) -> str:
     """When the page was saved, from inside the file. Copying a file changes its own date."""
     with path.open("rb") as file:
         header = file.read(8)
