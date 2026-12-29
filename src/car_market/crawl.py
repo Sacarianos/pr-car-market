@@ -142,6 +142,8 @@ def _check(page: Page, ad_id: int) -> Visit:
     try:
         found = parse_ad(page.body).ad_id
     except RemovedAdError as error:
+        if error.ad_id != ad_id:
+            return Visit(f"removed page names ad {error.ad_id}")
         return Visit(str(error), removed=True)
     except AdPageError as error:
         return Visit(str(error))

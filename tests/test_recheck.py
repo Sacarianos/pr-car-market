@@ -240,14 +240,19 @@ def test_too_many_ads_in_one_year_skips_only_that_and_says_so(
 ) -> None:
     monkeypatch.setattr(recheck, "LIMIT", 3)
     have(FIRST + 3, make=60)
+    have(FIRST + 4, year=2010)
+    have(FIRST + 5, year=2010)
+    site.ads[FIRST + 5] = ("$7,900", 49, 2010)
     assert cli.main(["load"]) == 0
     site.ads[FIRST + 3] = ("$7,500", 60, 2016)
     del site.ads[FIRST]
     site.ads[FIRST - 1] = ("$7,900", 49, 2016)
     assert run() == 1
     assert "Toyota 2016 is over the site's limit of 3 ads" in site.popups[0]
-    # The next make is still checked. Nothing in the first one counts as missing.
-    assert site.opened == [FIRST + 3, FIRST - 1]
+    # The next make is still checked, and so are the other years of the first one. An ad from
+    # the full year may just not be shown, so it doesn't count as missing.
+    assert site.opened == [FIRST + 4, FIRST + 3, FIRST - 1]
+    assert rows("SELECT ad_id FROM gone") == [(FIRST + 4,)]
 
 
 def test_a_page_that_repeats_the_first_one_is_not_trusted(
@@ -440,3 +445,52 @@ def test_it_needs_a_loaded_database(site: Site, capsys: pytest.CaptureFixture[st
     assert run() == 1
     assert "run car-market load first" in capsys.readouterr().err
     assert site.asked == []
+
+
+def test_prices_that_all_look_different_stop_the_run(site: Site) -> None:
+    """The site or our reading of it changed. Opening every ad would be thousands of requests."""
+    for number in range(recheck.FEWEST_PRICES_TO_JUDGE):
+        have(FIRST + 10 + number, make=48)
+        site.ads[FIRST + 10 + number] = ("$1", 48, 2016)
+    assert cli.main(["load"]) == 0
+    assert run() == 1
+    assert site.opened == []
+    assert [make for make, *_ in site.searched] == [48]
+    assert "20 of 20 prices look different" in site.popups[0]
+
+
+def test_half_of_the_prices_can_be_different(site: Site) -> None:
+    changed = recheck.FEWEST_PRICES_TO_JUDGE // 2
+    for number in range(recheck.FEWEST_PRICES_TO_JUDGE):
+        have(FIRST + 10 + number, make=48)
+        price = "$7,500" if number < changed else "$7,900"
+        site.ads[FIRST + 10 + number] = (price, 48, 2016)
+    assert cli.main(["load"]) == 0
+    assert run() == 0
+    assert len(site.opened) == changed
+
+
+def test_a_run_opens_no_more_than_its_limit(
+    site: Site, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(recheck, "MOST_TO_OPEN", 2)
+    site.ads[FIRST - 1] = ("$5,000", 49, 2016)
+    site.ads[FIRST] = ("$7,500", 49, 2016)
+    del site.ads[FIRST + 1], site.ads[FIRST + 2]
+    assert run() == 1
+    assert site.opened == [FIRST, FIRST + 1]
+    assert "1 changed or missing ads were left" in site.popups[0]
+    assert "0 older ads saved, 1 left" in capsys.readouterr().err
+    # The ones just opened are not asked about again, so the next run gets to the rest.
+    assert run() == 0
+    assert site.opened == [FIRST, FIRST + 1, FIRST + 2, FIRST - 1]
+
+
+def test_a_removed_page_of_another_ad_does_not_prove_a_make_empty(site: Site) -> None:
+    have(FIRST + 3, make=60)
+    assert cli.main(["load"]) == 0
+    other = b"<script>AddDataLog(1, 123, 0, 2, 4);</script><span>Anuncio no disponible</span>"
+    site.answers[f"AutoNumAnuncio={FIRST + 3}"] = Page(200, other)
+    assert run() == 1
+    assert site.popups == ["1 results pages could not be read. See the terminal"]
+    assert rows("SELECT * FROM gone") == []

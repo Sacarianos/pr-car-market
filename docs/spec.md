@@ -95,7 +95,7 @@ The page has no posting date and no VIN. Trim, color, and engine appear only in 
    New copies go to `data/pages/rechecks/`, one folder a run, and results pages to
    `data/searches/`. Ads newer than the last daily run are left to it, because it starts from the
    newest saved ad. A make we have no ad from is not searched. When one make and year alone reaches
-   the limit, only that one is skipped, and the run says so.
+   the limit, only that one is skipped, and the run says so. One run opens 3,000 ads at most.
 3. **Parse.** Saved page in, typed record out. No network. Keep values as the
    ad wrote them.
 4. **Store.** `car-market load` fills one SQLite file, `data/market.db`: `ads` (latest values,
@@ -115,9 +115,10 @@ The page has no posting date and no VIN. Trim, color, and engine appear only in 
 **Crawl rules:** one request at a time, 2 seconds apart, in a visible browser window that keeps
 its own user agent. No photos or scripts. No disguise to get past a block. Stop at once on a 403.
 Never follow a redirect: count it as a miss. Back off on timeouts, 429, and 5xx, and stop after 5
-failures in a row. A recheck also stops after 5 results pages in a row it can't read, not counting
-a make whose own ads still open, or 10 ad pages in a row that are neither an ad nor a removed one. The code enforces these, and only the human runs
-it.
+failures in a row. A recheck also stops after 5 results pages in a row it can't read (not counting
+a make whose own ads still open), after 10 ad pages in a row that are neither an ad nor a removed
+one, or when over half of a make's prices look different (with 20 or more to compare). The code
+enforces these, and only the human runs it.
 
 **Gone:** a page saved after the ad says "Anuncio no disponible" and names that same ad. All 5,394
 such pages saved by December 28, 2026 name their ad. A 403, a timeout, or a page we can't parse never

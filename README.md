@@ -23,7 +23,7 @@ make check
 does nothing without its live option. Don't start it while another `daily` or `scrape` is running.
 
 `car-market recheck` looks for new prices and removed ads, and saves up to 2,000 older ads a run
-(`--old-ads`). Run it about once a week, with the same care.
+(`--old-ads`). It opens 3,000 ads at most. Run it about once a week, with the same care.
 
 If the daily run stops at the same ad every day, pass that ad with `--start` and the id after it.
 

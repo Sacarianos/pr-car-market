@@ -7,6 +7,9 @@ from bs4 import BeautifulSoup
 
 from car_market.ad_page import read_price
 
+# About 1 ad in 14 has no price, so this many on one page and not one price is no accident.
+MOST_ALL_WITHOUT_PRICE = 4
+
 
 class SearchPageError(ValueError):
     """The page is not a results page we can read whole."""
@@ -31,15 +34,20 @@ def parse_search(html: bytes) -> SearchPage:
         raise NoAdsError("no count of ads")
     prices: dict[int, int | None] = {}
     warnings: list[str] = []
+    priced = 0
     # Only links to an ad are read, so a price in a banner or a dealer's name is never taken.
     for link in BeautifulSoup(source, "html.parser").select('a[href*="AutoNumAnuncio="]'):
         ad = re.search(r"UDTransDetail\.asp\?AutoNumAnuncio=([1-9]\d{0,11})$", str(link["href"]))
         if ad is None:
             continue
         ad_id = int(ad[1])
-        if "Tahoma17Blacknounder" in (link.get("class") or []):
+        is_title = "Tahoma17Blacknounder" in (link.get("class") or [])
+        if is_title:
             prices.setdefault(ad_id, None)
         shown = link.select_one("span.Tahoma14BrownNound")
+        if shown is None and not is_title and "$" in link.get_text():
+            raise SearchPageError(f"the price of ad {ad_id} is not where it was")
+        priced += shown is not None
         if shown is not None and ad_id in prices:
             found: list[str] = []
             prices[ad_id] = read_price(shown.get_text(" ", strip=True), found)
@@ -50,4 +58,6 @@ def parse_search(html: bytes) -> SearchPage:
     expected = min(last, total) - first + 1
     if len(prices) != expected:  # An ad we don't see would look removed.
         raise SearchPageError(f"{len(prices)} ads instead of {expected}")
+    if not priced and len(prices) > MOST_ALL_WITHOUT_PRICE:
+        raise SearchPageError(f"none of the {len(prices)} ads has a price")
     return SearchPage(first, total, prices, tuple(warnings))
