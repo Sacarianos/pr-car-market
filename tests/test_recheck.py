@@ -453,9 +453,13 @@ def test_prices_that_all_look_different_stop_the_run(site: Site) -> None:
     for number in range(recheck.FEWEST_PRICES_TO_JUDGE):
         have(FIRST + 10 + number, make=48)
         site.ads[FIRST + 10 + number] = ("$1", 48, 2016)
+        # Its own page still shows the old price, so it is the results that we read wrong.
+        site.answers[f"AutoNumAnuncio={FIRST + 10 + number}"] = Page(
+            200, ad_body(FIRST + 10 + number, make=48)
+        )
     assert cli.main(["load"]) == 0
     assert run() == 1
-    assert site.opened == []
+    assert len(site.opened) == recheck.PRICES_TO_CONFIRM
     assert [make for make, *_ in site.searched] == [48]
     assert "20 of 20 prices look different" in site.popups[0]
 
@@ -601,3 +605,49 @@ def test_a_block_after_the_most_ads_were_opened_still_stops(
     site.ads[FIRST] = ("$7,500", 49, 2016)
     assert run() == 1
     assert len(site.searched) == 1 + recheck.MAX_UNREADABLE_IN_A_ROW
+
+
+def test_new_prices_on_a_whole_make_go_on_when_its_ads_confirm_them(site: Site) -> None:
+    for number in range(recheck.FEWEST_PRICES_TO_JUDGE):
+        have(FIRST + 10 + number, make=48)
+        site.ads[FIRST + 10 + number] = ("$7,500", 48, 2016)
+    assert cli.main(["load"]) == 0
+    site.ads[FIRST] = ("$7,500", 49, 2016)
+    assert run() == 0
+    assert sorted(site.opened) == [
+        FIRST,
+        *range(FIRST + 10, FIRST + 10 + recheck.FEWEST_PRICES_TO_JUDGE),
+    ]
+
+
+def test_a_site_that_ignores_the_years_stops_the_run(
+    site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every half looks as full as the whole, down to each single year since 0."""
+    monkeypatch.setattr(recheck, "LIMIT", 3)
+    everything = {"Marca": "49", "FromYear": "0", "ToYear": "3000", "offset": "0"}
+    site.answers["Marca=49"] = site.results(everything)
+    assert run() == 1
+    assert len(site.searched) < 20
+    assert "the same ads for different years" in site.popups[0]
+
+
+def test_a_run_reads_no_more_results_pages_than_its_limit(
+    site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(recheck, "MOST_RESULTS_PAGES", 2)
+    for make in range(60, 65):
+        have(FIRST + make, make=make)
+        site.ads[FIRST + make] = ("$7,900", make, 2016)
+    assert cli.main(["load"]) == 0
+    assert run() == 1
+    assert len(site.searched) == 2
+    assert "2 results pages" in site.popups[0]
+
+
+def test_a_long_list_of_full_years_is_cut_short() -> None:
+    """A Windows notification has room for little text."""
+    result = recheck.RecheckResult(over_limit=[f"Toyota {year}" for year in range(1990, 2020)])
+    problem = recheck.not_whole(result)
+    assert problem is not None
+    assert problem.startswith("Toyota 1990, Toyota 1991, Toyota 1992 and 27 more are over")

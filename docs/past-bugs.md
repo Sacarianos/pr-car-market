@@ -60,3 +60,5 @@ These cost real time in an earlier data pipeline and apply here too.
   run. Ask the database what we have, not only the folder. PR #28.
 - With no ad due to be opened, a block was called normal and the run kept searching. A check that
   looked at nothing proves nothing. PR #28.
+- If the site ignored the years, splitting a full make would have sent 4,055 searches, and none
+  would have looked wrong. Limit every kind of request, not only the common one. PR #28.

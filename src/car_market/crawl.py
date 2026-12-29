@@ -36,6 +36,7 @@ class CrawlResult:
 class Visit:
     problem: str | None  # Why the page isn't this ad, if so.
     removed: bool = False  # The site says the ad isn't available.
+    price: int | None = None  # On the ad's own page.
 
 
 class Visitor:
@@ -140,14 +141,16 @@ def _check(page: Page, ad_id: int) -> Visit:
     if page.status != 200:
         return Visit(f"answered {page.status}")
     try:
-        found = parse_ad(page.body).ad_id
+        found = parse_ad(page.body)
     except RemovedAdError as error:
         if error.ad_id != ad_id:
             return Visit(f"removed page names ad {error.ad_id}")
         return Visit(str(error), removed=True)
     except AdPageError as error:
         return Visit(str(error))
-    return Visit(None if found == ad_id else f"got ad {found} instead")
+    if found.ad_id != ad_id:
+        return Visit(f"got ad {found.ad_id} instead")
+    return Visit(None, price=found.price)
 
 
 def saved_ids(folder: Path) -> set[int]:
