@@ -9,6 +9,7 @@ from pathlib import Path
 from statistics import median
 
 from car_market.store import read_only
+from car_market.trims import find_trim
 
 # The site's ids. It has one for hybrids too, but no saved ad shows which.
 CAR_TYPES = {1, 5, 12, 13, 15, 26}  # Cars, sport, pickups, SUVs, vans, electric.
@@ -54,6 +55,7 @@ class SavedAd:
     """The parts of an ad the analysis needs, as the ad wrote them."""
 
     ad_id: int
+    title: str
     make_id: int
     make: str
     model_id: int
@@ -72,6 +74,7 @@ class SavedAd:
 @dataclass(frozen=True)
 class CleanAd(SavedAd):
     reasons: tuple[Reason, ...]
+    trim: str | None  # None when it isn't known, or the model has no list.
 
     @property
     def counts(self) -> bool:
@@ -101,7 +104,14 @@ def clean_ads(db: Path) -> list[CleanAd]:
         reasons[ad_id].append(Reason.REPEAT)
     for ad_id in _far_from_similar([ad for ad in cars if ad.ad_id not in repeats]):
         reasons[ad_id].append(Reason.PRICE)
-    return [CleanAd(**vars(ad), reasons=tuple(reasons[ad.ad_id])) for ad in ads]
+    return [
+        CleanAd(
+            **vars(ad),
+            reasons=tuple(reasons[ad.ad_id]),
+            trim=find_trim(ad.make_id, ad.model_id, ad.title, ad.description),
+        )
+        for ad in ads
+    ]
 
 
 def _own_reasons(ad: SavedAd) -> list[Reason]:

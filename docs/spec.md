@@ -159,6 +159,11 @@ Every ad found is saved. These rules only decide what the analysis counts.
 - Show dealer and private prices side by side. Nobody sees sale prices, so say "asking price".
 - Compare used cars only, and show the middle price with the range that holds the middle half. Under
   5 ads, show the count and no price.
+- Trim comes from hand-written lists in `trims.py`, for the 10 models with the most ads. In a
+  description it counts only right after the model's name, because "aros Raptor" is a part. In a
+  title, short ones like SE count only there or at the start, because "se vende" is Spanish. None,
+  or more than one, is unknown, and the notebook shows how many are. A version wins over its base:
+  XLE Premium over XLE. An Outlander Sport is a different car, so its trims start with SPORT.
 - Dealers ask more for the same model mostly because their cars are newer. Compare the same model
   and year, or show the middle year of each side.
 
