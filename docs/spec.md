@@ -164,11 +164,14 @@ Every ad found is saved. These rules only decide what the analysis counts.
   or more than one, is unknown, and the notebook shows how many are. A version wins over its base:
   XLE Premium over XLE. An Outlander Sport is a different car, so its trims start with SPORT.
 - For one car, `fair.py` takes the used ads for the same model up to 1 year older or newer, and only
-  its trim when 8 or more ads say it. Each price is adjusted to the car's year and mileage, by how
-  much those same ads change with both. It shows the middle and the middle half, for dealers,
-  private sellers, and both. Under 8 ads it shows no price. We tested it by hiding saved ads and
-  guessing their price: with 5 to 7 similar ads, the range held only 28% of them, when it should
-  hold about half. With a trim the middle price missed by 5.6%, and without one by 10%.
+  its trim when enough ads say it. Each price is adjusted to the car's year and mileage, by how much
+  those same ads change with both. It shows the middle and the middle half, for dealers, private
+  sellers, and both. An Outlander is never compared with an Outlander Sport.
+- It shows no price under 8 ads, or for a year or mileage past the ones in the ads. We chose 8 by
+  hiding saved ads and guessing their price. The range should hold about half of them: it held 39%
+  with 5 to 7 similar ads, 42% with 8 to 11, and 48% with 50 or more. The worst miss went from 345%
+  to 195% at 8 ads. The middle price missed by 10%. On the same ads, it missed by 5% with the trim
+  and 8% without.
 - Dealers ask more for the same model mostly because their cars are newer. Compare the same model
   and year, or show the middle year of each side.
 

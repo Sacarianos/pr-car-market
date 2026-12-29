@@ -72,3 +72,5 @@ These cost real time in an earlier data pipeline and apply here too.
   both with the same code. PR #29.
 - "LE y SE disponibles" got LE, because a second trim we weren't sure of was dropped. When a check
   can't tell, the answer is unknown, not what was found before it. PR #29.
+- A price adjusted far past the mileage of its ads put a Corvette at $42, with only a note beside it.
+  Show no number outside what the data covers. PR #31.

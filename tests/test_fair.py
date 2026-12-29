@@ -80,7 +80,7 @@ def test_too_few_ads_show_a_count_and_no_price(tmp_path: Path) -> None:
     fewest = FEWEST_SIMILAR_ADS
     found = ask(ads(tmp_path / "a", *same_car(fewest - 1)))
     assert found.together == PriceRange(fewest - 1, None, None, None)
-    assert f"Too few ads for a price. It takes {fewest}" in found.notes()
+    assert f"No price. Only {fewest - 1} similar ads. It takes {fewest}." in found.notes()
     found = ask(ads(tmp_path / "b", *same_car(fewest)))
     assert found.together.middle == 20_350
     assert found.dealer == NO_PRICE
@@ -98,7 +98,7 @@ def test_the_trim_is_used_only_with_enough_ads_of_it(tmp_path: Path) -> None:
     assert "Only LE ads" in found.notes()
     found = ask(saved, trim="XSE")
     assert (found.trim, found.together.ads) == (None, 11)
-    assert "Only 3 ads say XSE, so this is every trim together" in found.notes()
+    assert "Only 3 XSE ads. It takes 8. So this is every trim together." in found.notes()
 
 
 def test_ads_left_out_are_counted_by_reason(tmp_path: Path) -> None:
@@ -126,11 +126,81 @@ def test_ads_left_out_are_counted_by_reason(tmp_path: Path) -> None:
     assert "6 ads left out" in found.notes()
 
 
-def test_a_mileage_unlike_any_ad_is_pointed_out(tmp_path: Path) -> None:
-    saved = ads(tmp_path, *same_car(8))
-    assert "no similar ad has" not in ask(saved, mileage=50_003).notes()
-    assert "no similar ad has so many miles" in ask(saved, mileage=150_000).notes()
-    assert "no similar ad has so few miles" in ask(saved, mileage=2_000).notes()
+@pytest.mark.parametrize(
+    ("car", "why"),
+    [
+        ({"mileage": 150_000}, "No similar ad has so many miles. The most is 50,007"),
+        ({"mileage": 2_000}, "No similar ad has so few miles. The fewest is 50,000"),
+        ({"year": 2021}, "No similar ad is from 2021 or newer"),
+        ({"year": 2019}, "No similar ad is from 2019 or older"),
+    ],
+)
+def test_no_price_past_the_years_and_miles_of_the_ads(
+    tmp_path: Path, car: dict[str, int], why: str
+) -> None:
+    """These ads are a mile apart and $100 cheaper each. That says nothing about 100,000 miles."""
+    made_up = [{"price": 20_000 - 100 * n, "mileage": 50_000 + n} for n in range(8)]
+    found = ask(ads(tmp_path, *made_up), **car)
+    assert found.together == PriceRange(8, None, None, None)
+    assert why in found.notes()
+
+
+def test_a_year_between_two_others_has_a_price(tmp_path: Path) -> None:
+    older = same_car(4, year=2019)
+    newer = [ad | {"mileage": ad["mileage"] + 10} for ad in same_car(4, year=2021)]
+    assert ask(ads(tmp_path, *older, *newer), mileage=50_005).together.middle is not None
+
+
+def test_every_trim_is_used_when_the_ads_of_one_trim_do_not_reach(tmp_path: Path) -> None:
+    le = same_car(8, title="Toyota Corolla LE 2020")
+    others = [ad | {"mileage": ad["mileage"] + 40_000} for ad in same_car(8)]
+    found = ask(ads(tmp_path, *le, *others), trim="LE", mileage=80_000)
+    assert (found.trim, found.together.ads) == (None, 16)
+    assert "No LE ad has so many miles" in found.notes()
+
+
+def test_the_notes_say_when_year_or_miles_changed_nothing(tmp_path: Path) -> None:
+    """In these ads, newer cars cost less and more miles cost more. That is chance."""
+    made_up = [
+        {"year": 2019 + n % 3, "mileage": 40_000 + 3_000 * n, "price": 20_000 - 2_000 * (n % 3)}
+        for n in range(9)
+    ]
+    found = ask(ads(tmp_path / "a", *made_up))
+    assert "Newer cars don't ask for more in these ads" in found.notes()
+    rising = [{"mileage": 45_000 + 1_000 * n, "price": 15_000 + 300 * n} for n in range(10)]
+    found = ask(ads(tmp_path / "b", *rising))
+    assert "More miles don't ask for less in these ads" in found.notes()
+    falling = [{"mileage": 45_000 + 1_000 * n, "price": 18_000 - 300 * n} for n in range(10)]
+    assert "in these ads" not in ask(ads(tmp_path / "c", *falling)).notes()
+
+
+def test_miles_still_count_when_the_newer_cars_have_more(tmp_path: Path) -> None:
+    cars = [
+        *((2019, 20_000, 20_000), (2019, 30_000, 20_500), (2019, 25_000, 20_100)),
+        *((2020, 40_000, 17_000), (2020, 50_000, 17_500), (2021, 60_000, 17_000)),
+        *((2021, 70_000, 17_200), (2021, 65_000, 17_100)),
+    ]
+    saved = ads(tmp_path, *({"year": y, "mileage": m, "price": p} for y, m, p in cars))
+    few, many = ask(saved, mileage=20_000).together, ask(saved, mileage=70_000).together
+    assert few.middle is not None
+    assert many.middle is not None
+    assert few.middle > many.middle
+
+
+def test_the_two_outlanders_are_never_compared(tmp_path: Path) -> None:
+    outlander = {"make_id": 35, "make": "Mitsubishi", "model_id": 1198, "model": "Outlander"}
+    big = same_car(8, title="Mitsubishi Outlander SE 2020", **outlander)
+    small = [
+        ad | {"price": ad["price"] - 5_000, "mileage": ad["mileage"] + 100}
+        for ad in same_car(8, title="Mitsubishi Outlander Sport SE 2020", **outlander)
+    ]
+    saved = ads(tmp_path, *big, *small)
+    car = {"make": "Mitsubishi", "model": "Outlander", "mileage": 50_002}
+    found = ask(saved, **car)
+    assert (found.together.ads, found.left_out) == (8, {"another car, the Outlander Sport": 8})
+    found = ask(saved, **(car | {"mileage": 50_102, "trim": "sport"}))
+    assert (found.together.ads, found.left_out) == (8, {"another car, the bigger Outlander": 8})
+    assert ask(saved, **(car | {"mileage": 50_102, "trim": "Sport SE"})).trim == "SPORT SE"
 
 
 def test_it_says_these_are_asking_prices(tmp_path: Path) -> None:
