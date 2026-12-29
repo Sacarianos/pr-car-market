@@ -103,6 +103,15 @@ def test_a_trim_in_the_title(model: tuple[int, int], title: str, trim: str) -> N
         (WRANGLER, "Wrangler 2012 x: 15,000"),
         (WRANGLER, "Wrangler 2012 x\n15,000"),
         (WRANGLER, "Wrangler Sport S-Tronic"),
+        (WRANGLER, "Wrangler X y Rubicon"),
+        (WRANGLER, "Wrangler X, Sahara"),
+        (OUTLANDER, "Outlander SEL y Sport 2023"),
+        (TACOMA, "Tacoma TRD Sport y Off Road"),
+        (TACOMA, "Tacoma TRD Sport/Off Road"),
+        (TACOMA, "Tacoma TRD Off Road o Pro"),
+        (TACOMA, "Tacoma SR 5 velocidades"),
+        (TACOMA, "Tacoma SR. 5 velocidades"),
+        (TACOMA, "Tacoma SR 5-speed 2015"),
     ],
 )
 def test_no_trim_or_two_is_unknown(model: tuple[int, int], title: str) -> None:
@@ -137,6 +146,21 @@ def test_a_version_wins_over_the_trim_it_is_made_from() -> None:
         (COROLLA, "Corolla LE con aros XSE", "LE"),
         (TACOMA, "Toyota Tacoma SR 5 2015", "SR5"),
         (WRANGLER, "Wrangler Rubicon x viaje", None),
+        (F150, "F150 XLT and Lariat", None),
+        (F150, "F150 XLT or Lariat", None),
+        (F150, "F150 XLT; Lariat; Platinum", None),
+        (F150, "F150 XLT + Lariat", None),
+        (F150, "F150 XLT\nLariat\nPlatinum", None),
+        (F150, "F150 XLT $20,000, Lariat $30,000", None),
+        (COROLLA, "Corolla LE. SE. XSE", None),
+        (COROLLA, "Corolla LE\nSE\nXSE", None),
+        (COROLLA, "Corolla LE and SE", None),
+        (CHEROKEE, "Grand Cherokee Limited\nLaredo", None),
+        (TACOMA, "Tacoma TRD Sport y Off Road", None),
+        (TACOMA, "Tacoma SR 5 velocidades", None),
+        (COROLLA, "Corolla XLE 2018. 1.8 L", "XLE"),
+        (COROLLA, "Corolla LE. Se vende", "LE"),
+        (RAM, "Ram 1500 Laramie, 2500 Rebel", "LARAMIE"),
     ],
 )
 def test_every_trim_after_the_model_counts_in_a_description(
@@ -158,6 +182,14 @@ def test_an_outlander_sport_is_never_mixed_with_the_bigger_outlander() -> None:
     assert find_trim(*OUTLANDER, "Mitsubishi Outlander 2024", both) is None
     bigger = "También tenemos Outlander SEL 2024"
     assert find_trim(*OUTLANDER, "Mitsubishi Outlander Sport 2022", bigger) is None
+    # A description can say Sport after the trim, like a title.
+    after = "Outlander SEL Sport 2023"
+    assert find_trim(*OUTLANDER, "Mitsubishi Outlander 2023", after) == "SPORT SEL"
+    assert find_trim(*OUTLANDER, "Mitsubishi Outlander SEL 2023", after) is None
+    assert find_trim(*OUTLANDER, "Vendo", "Outlander SE 2021 Sport") == "SPORT SE"
+    assert find_trim(*OUTLANDER, "Vendo", "Outlander SE Sport 2021") == "SPORT SE"
+    assert find_trim(*OUTLANDER, "Vendo", "Mitsubishi Outlander 2015 SEL (Sport)") == "SPORT SEL"
+    assert find_trim(*OUTLANDER, "Vendo", "Outlander SEL y Sport 2023") is None
     # The same car, with its name cut short.
     short = "La Outlander está como nueva"
     assert find_trim(*OUTLANDER, "Mitsubishi Outlander Sport 2022", short) == "SPORT"

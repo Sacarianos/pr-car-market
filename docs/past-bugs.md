@@ -68,3 +68,5 @@ These cost real time in an earlier data pipeline and apply here too.
   Test word lists with real phrases, and give up when a text names two cars. Issue #13.
 - An ad with "LE, SE y XSE" got the first trim, and SR 5 was read as SR. Read the whole list and
   every spelling before you choose one. Issue #13.
+- "SEL Sport" was a Sport in a title and not in a description, because each had its own rule. Read
+  both with the same code. Issue #13.

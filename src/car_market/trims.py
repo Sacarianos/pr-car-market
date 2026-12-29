@@ -8,8 +8,8 @@ from dataclasses import dataclass, field
 
 # These are also Spanish words ("se vende", "es del 2019"), sizes, or letters. They count only
 # right after the model's name, and only before something that can follow a trim. A longer trim that
-# ends in one, like RUBICON X, needs that too.
-SHORT = {"CE", "ES", "GT", "L", "LE", "LS", "R", "S", "SE", "SL", "SR", "ST", "SV", "X", "XL"}
+# ends in one, like RUBICON X, needs that too. The 5 is for SR 5, because of "SR 5 velocidades".
+SHORT = {"5", "CE", "ES", "GT", "L", "LE", "LS", "R", "S", "SE", "SL", "SR", "ST", "SV", "X", "XL"}
 
 # What can stand between the model and its trim, besides a number.
 BETWEEN = [
@@ -38,7 +38,7 @@ BETWEEN = [
     "UNLIMITED",
 ]
 # What can stand after a short trim, besides a number, a sign, a longer trim, or the end. An X takes
-# only a year, a word from BETWEEN, or the end, because "x" is also "por".
+# only a year, a word from BETWEEN, another trim, or the end, because "x" is also "por".
 AFTER = [
     "ACCESS",
     "ANO",
@@ -77,7 +77,6 @@ AFTER = [
     "NITIDO",
     "NUEVA",
     "NUEVO",
-    "O",
     "PACKAGE",
     "PANORAMICA",
     "PIEL",
@@ -88,14 +87,16 @@ AFTER = [
     "ROJA",
     "ROJO",
     "SOLO",
+    "SPORT",
     "STANDARD",
     "STD",
     "SUNROOF",
     "SUPERCAB",
     "TOURING",
     "V6",
-    "Y",
 ]
+# Between two trims of a list, besides a sign or a price.
+LIST_WORDS = ["AND", "O", "OR", "Y"]
 
 
 @dataclass(frozen=True)
@@ -104,6 +105,8 @@ class Model:
     trims: tuple[str, ...]
     # Other ways to write a trim.
     also: Mapping[str, str] = field(default_factory=dict[str, str])
+    # Short ways that count only after another trim, like "TRD Sport y Off Road".
+    also_in_a_list: Mapping[str, str] = field(default_factory=dict[str, str])
     # A version, and the trim it is a version of. With both in an ad, the version is the trim.
     versions: Mapping[str, str] = field(default_factory=dict[str, str])
     other_cars: tuple[str, ...] = ()  # Models that sellers file under this one.
@@ -138,6 +141,12 @@ MODELS = {
             "PRE RUNNER": "PRERUNNER",
             "SR 5": "SR5",
             "SR . 5": "SR5",
+        },
+        also_in_a_list={
+            "SPORT": "TRD SPORT",
+            "OFF ROAD": "TRD OFF ROAD",
+            "OFFROAD": "TRD OFF ROAD",
+            "PRO": "TRD PRO",
         },
     ),
     (49, 709): Model(
@@ -217,8 +226,9 @@ def find_trim(make_id: int, model_id: int, title: str, description: str | None) 
     parts = [_words(title), _words(description or "")]
     if any(_places(parts[0], car.split()) for car in model.other_cars):
         return None
-    in_title = _trims(model, parts[0], is_title=True)
-    in_description = _trims(model, parts[1], is_title=False)
+    in_title, title_cars = _read(model, parts[0])
+    in_title |= _long_trims(model, parts[0])
+    in_description, description_cars = _read(model, parts[1])
     found = in_title | in_description
     found -= {base for version, base in model.versions.items() if version in found}
     if len(found) > 1:
@@ -226,7 +236,6 @@ def find_trim(make_id: int, model_id: int, title: str, description: str | None) 
     trim = next(iter(found), None)
     if not model.sport_is_another_car:
         return trim
-    title_cars, description_cars = (_are_sport(model, words) for words in parts)
     if len(title_cars) > 1:
         return None
     if "SPORT" in parts[0]:
@@ -237,14 +246,6 @@ def find_trim(make_id: int, model_id: int, title: str, description: str | None) 
     elif True not in description_cars:
         return trim
     return f"SPORT {trim}" if trim else "SPORT"
-
-
-def _are_sport(model: Model, words: list[str]) -> set[bool]:
-    """Whether each mention of the model is the Sport. Both answers mean two cars."""
-    return {
-        any(words[at : at + 1] == ["SPORT"] for at in _starts_from(model, words, end))
-        for end in _model_ends(model, words)
-    }
 
 
 def _words(text: str) -> list[str]:
@@ -264,39 +265,67 @@ def _words(text: str) -> list[str]:
     return re.findall(r"\d+(?:[.,]\d+)+|[^\W_]+|[^\w\s-]|\n", plain)
 
 
-def _trims(model: Model, words: list[str], *, is_title: bool) -> set[str]:
-    """A description also names parts, like "aros Raptor", and other cars. So a trim counts there
-    only right after the model's name, or after another trim that does: "LE, SE y XSE" is three.
-    In a title, only a short one has to."""
-    names = {trim: trim for trim in model.trims} | dict(model.also)
-    longest_first = sorted(names, key=lambda name: -len(name.split()))  # TRD SPORT is not SPORT.
-    starts = _after_model(model, words, is_title=is_title)
+def _read(model: Model, words: list[str]) -> tuple[set[str], set[bool]]:
+    """The trims right after each mention of the model, and whether each mention is the Sport. A
+    description also names parts, like "aros Raptor", and other cars, so no other place counts."""
     found: set[str] = set()
+    are_sport: set[bool] = set()
+    for end in _model_ends(model, words):
+        trims, sport = _read_from(model, words, end)
+        found |= trims
+        are_sport |= sport
+    return found, are_sport
+
+
+def _long_trims(model: Model, words: list[str]) -> set[str]:
+    """A title is about one car, so a long trim counts anywhere in it. A short one can also start
+    it, because the site already shows the model."""
+    found, _ = _read_from(model, words, 0)
     place = 0
     while place < len(words):
-        fits = (
-            name
-            for name in longest_first
-            if words[place : place + len(name.split())] == name.split()
-            and (place in starts or (is_title and name not in SHORT))
-        )
-        name = next(fits, None)
-        if name is None:
+        name = _name_at(model.trims + tuple(model.also), words, place)
+        if name is None or name in SHORT:
             place += 1
-            continue
-        place += len(name.split())
-        last = name.split()[-1]
-        if last not in SHORT or _can_end(last, words, place, names):
-            found.add(names[name])
-            starts.update(_starts_from(model, words, place))
+        else:
+            found |= _read_from(model, words, place)[0]
+            place += len(name.split())
     return found
 
 
-def _after_model(model: Model, words: list[str], *, is_title: bool) -> set[int]:
-    """Every place where a trim could stand: right after the model, or after a year and such.
-    A title can start with the trim, because the site already shows the model."""
-    ends = _model_ends(model, words) | ({0} if is_title else set[int]())
-    return {start for end in ends for start in _starts_from(model, words, end)}
+def _read_from(model: Model, words: list[str], place: int) -> tuple[set[str], set[bool]]:
+    """Every trim from here on, so "LE, SE y XSE" is three. "SEL Sport" is one car, the Sport, but
+    "SEL y Sport" is two."""
+    names = {trim: trim for trim in model.trims} | dict(model.also)
+    found: set[str] = set()
+    are_sport: set[bool] = set()
+    is_list = False
+    while place < len(words):
+        word = words[place]
+        name = _name_at(names, words, place)
+        if name is not None:
+            found.add(names[name])
+            names |= model.also_in_a_list
+            place += len(name.split())
+            continue
+        if model.sport_is_another_car and word == "SPORT":
+            are_sport |= {True, not is_list}
+        elif not _can_stand_between(model, word) and not (found and _is_separator(word)):
+            break
+        is_list = is_list or (bool(found) and _is_separator(word) and word not in {"(", ")"})
+        place += 1
+    return found, are_sport or {False}
+
+
+def _name_at(names: Iterable[str], words: list[str], place: int) -> str | None:
+    """The longest name here, so TRD SPORT is not SPORT. If that one is doubtful, there is none."""
+    here = [name for name in names if words[place : place + len(name.split())] == name.split()]
+    name = max(here, key=lambda name: len(name.split()), default=None)
+    if name is None:
+        return None
+    last = name.split()[-1]
+    if last in SHORT and not _can_end(last, words, place + len(name.split()), names):
+        return None
+    return name
 
 
 def _model_ends(model: Model, words: list[str]) -> set[int]:
@@ -305,41 +334,44 @@ def _model_ends(model: Model, words: list[str]) -> set[int]:
     }
 
 
-def _starts_from(model: Model, words: list[str], place: int) -> list[int]:
-    starts = [place]
-    while place < len(words) and _can_stand_between(model, words[place]):
-        place += 1
-        starts.append(place)
-    return starts
-
-
 def _can_stand_between(model: Model, word: str) -> bool:
     """One digit is an engine size or a count, like 2 L. In "1500, 2500 Laramie" the trim is the
     other truck's."""
     return (
         word in BETWEEN
         or (word.isdecimal() and len(word) > 1 and word not in model.other_cars)
-        or word in {"/", "|", ",", "&", "(", ")", "Y", "O"}
-        or (model.sport_is_another_car and word == "SPORT")
+        or word in {"/", "|", ",", "(", ")"}
     )
+
+
+def _is_separator(word: str) -> bool:
+    is_price = re.fullmatch(r"\d{1,3}([.,]\d{3})+|\d+K", word) is not None
+    return is_price or word in LIST_WORDS or not word[0].isalnum()
 
 
 def _can_end(last: str, words: list[str], place: int, trims: Iterable[str]) -> bool:
     """Whether a short word is a trim, and not Spanish, by what comes after it."""
+    long_trims = {trim.split()[0] for trim in trims} - SHORT  # "se le dañó" is not two trims.
     if last == "X":
         after = next((word for word in words[place:] if word[0].isalnum() or word == "$"), None)
         has_year = any(_is_year(word) for word in words[:place])  # "2012 x 2000" is a price.
-        return after is None or after in BETWEEN or (_is_year(after) and not has_year)
+        if after is None or after in {*BETWEEN, *LIST_WORDS, *long_trims}:
+            return True
+        return _is_year(after) and not has_year
     if place == len(words):
         return True
     word = words[place]
-    long_trims = {trim.split()[0] for trim in trims} - SHORT  # "se le dañó" is not two trims.
     if last == "S" and word == "/":  # "S/ 7500" and "s/ título" are not trims, but "S / SE" is two.
         return words[place + 1 : place + 2] in [[trim] for trim in trims]
     # In capitals, "ES NUEVA" and "ES 4 CILINDROS" are verbs too.
-    if last == "ES" and word not in {"CON", "O", "Y"} and word[0].isalnum() and not _is_year(word):
+    if (
+        last == "ES"
+        and word not in {"CON", *LIST_WORDS}
+        and word[0].isalnum()
+        and not _is_year(word)
+    ):
         return False
-    return not word.isalpha() or word in {*BETWEEN, *AFTER} or word in long_trims
+    return not word.isalpha() or word in {*BETWEEN, *AFTER, *LIST_WORDS, *long_trims}
 
 
 def _is_year(word: str) -> bool:
