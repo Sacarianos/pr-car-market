@@ -92,7 +92,8 @@ The page has no posting date and no VIN. Trim, color, and engine appear only in 
    show each ad's price, 30 ads a page (seen on a saved page, December 28, 2026). A make at the
    3,000 limit is split by year. It opens an ad only when its price is different, when it isn't
    listed, when it was gone and is listed again, or, up to 2,000 a run, when we never saved it. One
-   it opened in the last 6 days waits. Ads whose page could not be read before are tried again at
+   it opened in the last 6 days waits, except after its first save, so a quick sale is seen.
+   Ads whose page could not be read before are tried again at
    the end, 5 a run.
    New copies go to `data/pages/rechecks/`, one folder a run, and results pages to
    `data/searches/`. Ads newer than the last daily run are left to it, because it starts from the
