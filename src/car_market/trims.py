@@ -7,8 +7,9 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
 # These are also Spanish words ("se vende", "es del 2019"), sizes, or letters. They count only
-# right after the model's name, and only before something that can follow a trim. A longer trim that
-# ends in one, like RUBICON X, needs that too. The 5 is for SR 5, because of "SR 5 velocidades".
+# right after the model's name or at the start of a title, and only before something that can follow
+# a trim. What follows matters for a longer trim that ends in one too, like RUBICON X. The 5 is for
+# SR 5, because of "SR 5 velocidades".
 SHORT = {"5", "CE", "ES", "GT", "L", "LE", "LS", "R", "S", "SE", "SL", "SR", "ST", "SV", "X", "XL"}
 
 # What can stand between the model and its trim, besides a number.
