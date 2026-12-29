@@ -36,6 +36,9 @@ def test_ten_models_have_a_list() -> None:
         (TACOMA, "Toyota Tacoma TRDSPORT", "TRD SPORT"),
         (RAV4, "Toyota Rav 4 LE 2016", "LE"),
         (RAM, "RAM BIGHORN 1500", "BIG HORN"),
+        (WRANGLER, "Jeep Wrangler 2015 4 x 4 Rubicon", "RUBICON"),
+        (RAV4, "Toyota RAV4 Prime XSE 2021", "PRIME XSE"),
+        (RAV4, "Toyota RAV4 Prime 2021", "PRIME"),
         (ROGUE, "Nissan Rouge SV 2023", "SV"),
         (CHEROKEE, "Jeep Grand Cherokee L Limited 2021", "LIMITED"),
         (TUCSON, "Hyundai Tucson SEL", "SEL"),
@@ -62,6 +65,8 @@ def test_a_trim_in_the_title(model: tuple[int, int], title: str, trim: str) -> N
         (OUTLANDER, "OUTLANDER ES AUTOMATICA"),
         (OUTLANDER, "La Outlander es 2019"),
         (RAM, "Ram 2500 Rebel 2024"),
+        (WRANGLER, "Jeep Wrangler 2015 4 x 4"),
+        (COROLLA, "Corolla 2010 1,8 L"),
         (F150, "Ford F-250 Lariat"),
         (TACOMA, "Toyota Tacoma TRD 4x4"),  # It doesn't say which TRD.
         (WRANGLER, "Jeep Wrangler Sahara Rubicon"),
@@ -81,6 +86,11 @@ def test_an_outlander_sport_is_never_mixed_with_the_bigger_outlander() -> None:
     assert find_trim(*OUTLANDER, "Mitsubishi Outlander SE 2024", None) == "SE"
     assert find_trim(*OUTLANDER, "Mitsubishi Outlander Sport 2024 SE", None) == "SPORT SE"
     assert find_trim(*OUTLANDER, "Mitsubishi Outlander Sport 2024", None) == "SPORT"
+    assert find_trim(*OUTLANDER, "Mitsubishi Outlander 2015 SEL (Sport)", None) == "SPORT SEL"
+    assert find_trim(*OUTLANDER, "Mitsubishi Outlander", "OUTLANDER SPORT 2025") == "SPORT"
+    # The title is about one car and the description about another.
+    other = "También tenemos Outlander Sport 2023"
+    assert find_trim(*OUTLANDER, "Mitsubishi Outlander SE 2024", other) is None
 
 
 @pytest.mark.parametrize(

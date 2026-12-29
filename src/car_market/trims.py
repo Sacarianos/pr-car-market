@@ -135,7 +135,7 @@ MODELS = {
         ("RAV4", "RAV 4"),
         (
             *("L", "LE", "XLE", "XLE PREMIUM", "SE", "XSE", "LIMITED", "ADVENTURE", "SPORT"),
-            *("TRD OFF ROAD", "WOODLAND", "PRIME"),
+            *("TRD OFF ROAD", "WOODLAND", "PRIME", "PRIME SE", "PRIME XSE"),
         ),
         also={"TRD OFFROAD": "TRD OFF ROAD"},
         versions={"XLE PREMIUM": "XLE"},
@@ -208,29 +208,34 @@ def find_trim(make_id: int, model_id: int, title: str, description: str | None) 
     parts = [_words(title), _words(description or "")]
     if any(_places(parts[0], car.split()) for car in model.other_cars):
         return None
-    found = _trims(model, parts[0], is_title=True) | _trims(model, parts[1], is_title=False)
+    in_title = _trims(model, parts[0], is_title=True)
+    found = in_title | _trims(model, parts[1], is_title=False)
     found -= {base for version, base in model.versions.items() if version in found}
-    sport = model.sport_is_another_car and any(
-        words[place : place + 1] == ["SPORT"]
-        for words, is_title in ((parts[0], True), (parts[1], False))
-        for place in _after_model(model, words, is_title=is_title)
-    )
     if len(found) > 1:
         return None
     trim = next(iter(found), None)
-    if sport:
-        return f"SPORT {trim}" if trim else "SPORT"
-    return trim
+    if not model.sport_is_another_car or not _is_sport(model, *parts):
+        return trim
+    if in_title and "SPORT" not in parts[0]:  # The description is about another car.
+        return None
+    return f"SPORT {trim}" if trim else "SPORT"
+
+
+def _is_sport(model: Model, title: list[str], description: list[str]) -> bool:
+    places = _after_model(model, description, is_title=False)
+    return "SPORT" in title or any(description[at : at + 1] == ["SPORT"] for at in places)
 
 
 def _words(text: str) -> list[str]:
     """Capital letters and numbers as words, and each sign by itself. No accents, or MÁS would
     leave an S. Dashes go, so OFF-ROAD and OFF ROAD are the same. A small "es" stays small, because
-    it is the verb and not the trim."""
+    it is the verb and not the trim. 4 x 4 is one word, and so is 1,8, or they would leave an X
+    and an L."""
+    text = re.sub(r"\b([24])\s*[xX\u00d7]\s*([24])\b", r"\1X\2", text)
     capitals = re.sub(r"\w+", lambda word: word[0] if word[0] == "es" else word[0].upper(), text)
     plain = unicodedata.normalize("NFKD", capitals)
     plain = "".join(letter for letter in plain if not unicodedata.combining(letter))
-    return re.findall(r"[^\W_]+|[^\w\s-]", plain)
+    return re.findall(r"\d+(?:[.,]\d+)+|[^\W_]+|[^\w\s-]", plain)
 
 
 def _trims(model: Model, words: list[str], *, is_title: bool) -> set[str]:
