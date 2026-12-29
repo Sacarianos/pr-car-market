@@ -6,15 +6,18 @@ import threading
 import time
 from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import cast
 
 import pytest
+from test_store import FIXTURES, rows, save
 
-from car_market import browser, daily
+from car_market import browser, daily, recheck
 from car_market.browser import open_browser
 from car_market.crawl import Page, crawl
+from car_market.store import load_folder
 
 pytestmark = [pytest.mark.enable_socket, pytest.mark.allow_hosts(["127.0.0.1"])]
 
@@ -32,6 +35,7 @@ class Site(ThreadingHTTPServer):
     def __init__(self) -> None:
         super().__init__(("127.0.0.1", 0), Handler)
         self.asked: list[str] = []
+        self.pages: dict[str, bytes] = {}
         self.done = threading.Event()
 
     def url(self, path: str) -> str:
@@ -46,6 +50,7 @@ class Handler(BaseHTTPRequestHandler):
         site = cast(Site, self.server)
         site.asked.append(self.path)
         body = REFRESH if self.path.startswith("/meta") else SNEAKY
+        body = site.pages.get(self.path, body)
         if self.path.startswith("/redirect"):
             self.send_response(302)
             self.send_header("Location", "/landed")
@@ -162,6 +167,50 @@ def test_the_daily_run_in_a_real_browser(
     assert len(site.asked) == (4 if close_at else 100)
     if close_at:
         assert (result.problem or "").endswith("at ad 1005")
+
+
+def test_a_recheck_in_a_real_browser(
+    site: Site, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One ad has a new price, one is gone, and one was never saved."""
+    folder, db = tmp_path / "pages", tmp_path / "market.db"
+    private = (FIXTURES / "ad_private.html").read_bytes()
+    dealer = (FIXTURES / "ad_dealer.html").read_bytes()
+    for ad_id in (10000002, 10000009):
+        save(folder, ad_id, private.replace(b"10000002", str(ad_id).encode()))
+    load_folder(folder, db)
+    monkeypatch.setattr("car_market.crawl.AD_URL", site.url("/ad?id="))
+    monkeypatch.setattr(recheck, "SEARCH_URL", site.url("/search?{make}&{low}&{high}&{offset}"))
+    now = datetime(2026, 12, 28, tzinfo=UTC)
+    make = rows(db, "SELECT DISTINCT make_id FROM ads")[0][0]
+    results = (FIXTURES / "search.html").read_bytes().replace(b"$7,900", b"$7,500")
+    site.pages = {
+        f"/search?{make}&0&2027&0": results,
+        "/ad?id=10000001": dealer,
+        "/ad?id=10000002": private.replace(b"$7,900", b"$7,500"),
+        "/ad?id=10000009": b"<script>AddDataLog(1, 10000009, 0, 2, 4);</script>"
+        b"<span>Anuncio no disponible</span>",
+    }
+    # The last listed ad opens as a page that isn't an ad.
+    asked = ["/ad?id=10000002", "/ad?id=10000009", "/ad?id=10000003", "/ad?id=10000001"]
+
+    @contextmanager
+    def opened() -> Generator[Callable[[str], Page | None]]:
+        with open_browser(headless=True, args=ONLY_THIS_COMPUTER) as fetch:
+            yield fetch
+
+    result = recheck.recheck(
+        opened, folder, db, old_ads=10, now=now, sleep=lambda _: None, log=lambda _: None
+    )
+    assert result.problem is None
+    assert (result.other_price, result.missing, result.older, result.older_left) == (1, 1, 1, 0)
+    assert site.asked == [f"/search?{make}&0&2027&0", *asked]
+    load_folder(folder, db)
+    assert rows(db, "SELECT ad_id, price FROM ads ORDER BY ad_id")[:2] == [
+        (10000001, 31500),
+        (10000002, 7500),
+    ]
+    assert rows(db, "SELECT ad_id FROM gone") == [(10000009,)]
 
 
 def test_these_tests_cannot_reach_another_host(site: Site) -> None:

@@ -21,7 +21,7 @@ typical prices, never seller details or copied ads.
 ## What we know about the site
 
 Checked by hand on December 2, 2026. The ad page fields were confirmed on one dealer ad and one
-private ad on December 24. The search page still needs a saved page.
+private ad on December 24, and the search page on a saved one on December 28.
 
 **First live batch**, December 24, 2026: the collector loaded 20 of 20 ads in a visible browser
 window, and all 20 parsed. 11 were new cars and 9 were used.
@@ -88,9 +88,18 @@ The page has no posting date and no VIN. Trim, color, and engine appear only in 
    and counts up, so it retries recent gaps and catches up on missed days. It ends after 100 misses
    in a row: in the first 13,000 ids the longest run was 8. The first run starts 30 days back,
    about 18,600 ids, with `scrape`.
-2. **Recheck.** Track price changes and removals through search pages if they show prices. If
-   not, open each active ad weekly, and less often as it ages. A saved search page decides which.
-   Save every raw page compressed under `data/`.
+2. **Recheck.** The `recheck` command reads the search results of every make we have, because they
+   show each ad's price, 30 ads a page (seen on a saved page, December 28, 2026). A make at the
+   3,000 limit is split by year. It opens an ad only when its price is different, when it isn't
+   listed, when it was gone and is listed again, or, up to 2,000 a run, when we never saved it. One
+   it opened in the last 6 days waits, except after its first save, so a quick sale is seen.
+   Ads whose page could not be read before are tried again at
+   the end, 5 a run.
+   New copies go to `data/pages/rechecks/`, one folder a run, and results pages to
+   `data/searches/`. Ads newer than the last daily run are left to it, because it starts from the
+   newest saved ad. A make we have no ad from is not searched. When one make and year alone reaches
+   the limit, only that one is skipped, and the run says so. One run opens 3,000 ads and reads 3,000
+   results pages at most.
 3. **Parse.** Saved page in, typed record out. No network. Keep values as the
    ad wrote them.
 4. **Store.** `car-market load` fills one SQLite file, `data/market.db`: `ads` (latest values,
@@ -103,14 +112,19 @@ The page has no posting date and no VIN. Trim, color, and engine appear only in 
    The rest are counted, and named unless the site says the ad was removed.
 5. **Report.** After each run print found, new, changed, failed, gone, and back.
    `car-market report` shows how many ads changed price, ask less or more now, and are gone.
-   A Windows notification says why a run stopped early. It also says when some saved ads did not
-   load, when a run found no new ads, or when it ended on pages without the site's "Anuncio no
-   disponible", because a block or a new page design would look like that.
+   A Windows notification says why a run stopped early, or when some saved ads did not load. For
+   `daily`, it also says when the run found no new ads, or when it ended on pages without the site's
+   "Anuncio no disponible", because a block or a new page design would look like that. For
+   `recheck`, it also says what the run could not read or left for another run.
 
 **Crawl rules:** one request at a time, 2 seconds apart, in a visible browser window that keeps
 its own user agent. No photos or scripts. No disguise to get past a block. Stop at once on a 403.
 Never follow a redirect: count it as a miss. Back off on timeouts, 429, and 5xx, and stop after 5
-failures in a row. The code enforces these, and only the human runs it.
+failures in a row. A recheck also stops after 5 results pages in a row it can't read (not counting
+a make whose own ads still open), after 10 ad pages in a row that are neither an ad nor a removed
+one, when two ranges of years show the same ads, or when over half of a make's prices look different
+(with 20 or more to compare) and the 5 ads it then opens don't confirm it. The code enforces these,
+and only the human runs it.
 
 **Gone:** a page saved after the ad says "Anuncio no disponible" and names that same ad. All 5,394
 such pages saved by December 28, 2026 name their ad. A 403, a timeout, or a page we can't parse never
@@ -159,5 +173,10 @@ The work and its order are in the GitHub issues under #3. Each one lists what bl
 
 ## Open questions
 
-- Do search pages show prices? That decides how rechecks work.
+- Do the results leave out ads without a price? About 7% of ours have none. If so, each is opened
+  once a week. The first recheck will show it.
+- What does a search with no ads look like? Until we know, the recheck opens the ads we have there,
+  10 at most, and believes the search only if they are all removed. With none of ours there it
+  counts the search as not proven. With all of ours there opened lately, it still opens one, to
+  tell an empty search from a block.
 - What counts as a good deal, and which trends to show. Decide after seeing real data.

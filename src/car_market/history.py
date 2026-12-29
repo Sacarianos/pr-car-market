@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from car_market.clean import HIGHEST_PRICE, LOWEST_PRICE
-from car_market.store import StoreError, read_only
+from car_market.store import read_only
 
 # A price that can't be real, like $1, is a change but says nothing about asking more or less.
 CHANGES = """
@@ -33,8 +33,6 @@ class Changes:
 
 def changes(db: Path) -> Changes:
     with read_only(db) as connection:
-        if not connection.execute("SELECT 1 FROM sqlite_master WHERE name = 'gone'").fetchone():
-            raise StoreError("it has no gone ads yet: run car-market load")
         limits = {"lowest": LOWEST_PRICE, "highest": HIGHEST_PRICE}
         return Changes(*connection.execute(CHANGES, limits).fetchone())
 

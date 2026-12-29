@@ -45,7 +45,8 @@ def site(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Site:
     def open_browser() -> Generator[Callable[[str], Page | None]]:
         yield fake.fetch
 
-    def notify(text: str) -> None:
+    def notify(run: str, text: str) -> None:
+        assert run == "daily run"
         fake.popups.append(text)
 
     monkeypatch.chdir(tmp_path)
@@ -228,11 +229,12 @@ def test_a_popup_carries_its_text_as_data(monkeypatch: pytest.MonkeyPatch) -> No
 
     monkeypatch.setattr(subprocess, "run", fake_run)
     text = "it\u2019s '; Remove-Item x; <b>&"  # PowerShell reads \u2019 as a quote too.
-    assert daily.notify(text) is None
+    assert daily.notify("daily run", text) is None
     (command,) = commands
     assert command[0] == "powershell.exe"
     script = base64.b64decode(command[-1]).decode("utf-16-le")
     assert "Remove-Item" not in script
+    assert "'Car market: daily run'" in script
     assert base64.b64encode(text.encode()).decode() in script
 
 
@@ -255,4 +257,4 @@ def test_a_popup_that_fails_says_why(
         return failure
 
     monkeypatch.setattr(subprocess, "run", fake_run)
-    assert reason in (daily.notify("hello") or "")
+    assert reason in (daily.notify("daily run", "hello") or "")

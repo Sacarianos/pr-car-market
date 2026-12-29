@@ -44,3 +44,23 @@ These cost real time in an earlier data pipeline and apply here too.
   totals from what changed over the whole load, so every ad lands in one. PR #27.
 - A page in a subfolder of `not_ads` was skipped and nothing said so, because two searches each left
   it to the other. List the files once and split that list. PR #27.
+- A make with every ad sold looked like a results page we couldn't read, so its ads were never marked
+  gone, and five such makes would have stopped every run. Check what an empty answer does. PR #28.
+- Older ads we couldn't read were tried first on every run, so 10 of them would have stopped each one
+  at the same place. Put what failed before behind what was never tried, with a limit. PR #28.
+- If the site had moved its prices, every ad would have looked changed and been opened. A field that
+  goes missing everywhere is an error, and a run needs a limit on its requests. PR #28.
+- One full make and year turned off the search for removed ads in all its other years. When a part
+  fails, keep what the other parts found. PR #28.
+- A blocked results page passed as an empty search where we had no ads to check it with: "all of
+  ours are gone" is also true of none. Handle zero by itself, and report it. PR #28.
+- Our own ads that opened to a page we couldn't read counted as opened fine and were tried first
+  every run. Count them apart, say so, and leave them for the end. PR #28.
+- Ads loaded from `not_ads` after a parser fix looked never saved, so they took every retry on every
+  run. Ask the database what we have, not only the folder. PR #28.
+- With no ad due to be opened, a block was called normal and the run kept searching. A check that
+  looked at nothing proves nothing. PR #28.
+- If the site ignored the years, splitting a full make would have sent 4,055 searches, and none
+  would have looked wrong. Limit every kind of request, not only the common one. PR #28.
+- Older ads the site once called not available were limited like pages we couldn't read, so 5 a run
+  were filled in. Look at what a saved page says, not only at which folder it is in. PR #28.
