@@ -7,8 +7,9 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
 # These are also Spanish words ("se vende", "es del 2019"), sizes, or letters. They count only
-# right after the model's name, and only before something that can follow a trim.
-SHORT = {"CE", "ES", "GT", "L", "LE", "LS", "S", "SE", "SL", "SR", "ST", "SV", "X", "XL"}
+# right after the model's name, and only before something that can follow a trim. A longer trim that
+# ends in one, like RUBICON X, needs that too.
+SHORT = {"CE", "ES", "GT", "L", "LE", "LS", "R", "S", "SE", "SL", "SR", "ST", "SV", "X", "XL"}
 
 # What can stand between the model and its trim, besides a number.
 BETWEEN = [
@@ -36,7 +37,8 @@ BETWEEN = [
     "TYPE",
     "UNLIMITED",
 ]
-# What can stand after a short trim, besides a number, a sign, a longer trim, or the end.
+# What can stand after a short trim, besides a number, a sign, a longer trim, or the end. An X takes
+# only a year, a word from BETWEEN, or the end, because "x" is also "por".
 AFTER = [
     "ACCESS",
     "ANO",
@@ -75,6 +77,7 @@ AFTER = [
     "NITIDO",
     "NUEVA",
     "NUEVO",
+    "O",
     "PACKAGE",
     "PANORAMICA",
     "PIEL",
@@ -91,6 +94,7 @@ AFTER = [
     "SUPERCAB",
     "TOURING",
     "V6",
+    "Y",
 ]
 
 
@@ -128,7 +132,13 @@ MODELS = {
             *("SR", "SR5", "PRERUNNER", "TRD SPORT", "TRD OFF ROAD", "TRD PRO", "LIMITED"),
             *("TRAILHUNTER", "X RUNNER"),
         ),
-        also={"TRDSPORT": "TRD SPORT", "TRD OFFROAD": "TRD OFF ROAD", "PRE RUNNER": "PRERUNNER"},
+        also={
+            "TRDSPORT": "TRD SPORT",
+            "TRD OFFROAD": "TRD OFF ROAD",
+            "PRE RUNNER": "PRERUNNER",
+            "SR 5": "SR5",
+            "SR . 5": "SR5",
+        },
     ),
     (49, 709): Model(
         ("RAV4", "RAV 4"),
@@ -241,7 +251,10 @@ def _words(text: str) -> list[str]:
     """Capital letters and numbers as words, and each sign by itself. No accents, or MÁS would
     leave an S. Dashes go, so OFF-ROAD and OFF ROAD are the same. "es" and "Es" stay as they are,
     because they are the verb and not the trim. A line break is a sign. 4 x 4 is one word, and so
-    is 1,8, or they would leave an X and an L."""
+    is 1,8, or they would leave an X and an L. S.E. is SE."""
+    text = re.sub(
+        r"\b(?:[^\W\d_]\.\s*)+[^\W\d_]\b\.?", lambda word: re.sub(r"\W", "", word[0]) + " ", text
+    )
     text = re.sub(r"\b([24])\s*[xX\u00d7]\s*([24])\b", r"\1X\2", text)
     capitals = re.sub(
         r"\w+", lambda word: word[0] if word[0] in {"es", "Es"} else word[0].upper(), text
@@ -253,22 +266,29 @@ def _words(text: str) -> list[str]:
 
 def _trims(model: Model, words: list[str], *, is_title: bool) -> set[str]:
     """A description also names parts, like "aros Raptor", and other cars. So a trim counts there
-    only right after the model's name. In a title, only a short one has to."""
+    only right after the model's name, or after another trim that does: "LE, SE y XSE" is three.
+    In a title, only a short one has to."""
     names = {trim: trim for trim in model.trims} | dict(model.also)
+    longest_first = sorted(names, key=lambda name: -len(name.split()))  # TRD SPORT is not SPORT.
     starts = _after_model(model, words, is_title=is_title)
     found: set[str] = set()
-    used: set[int] = set()  # Longest first, so TRD SPORT is never also SPORT.
-    for name in sorted(names, key=lambda name: -len(name.split())):
-        size = len(name.split())
-        for place in _places(words, name.split()):
-            taken = set(range(place, place + size))
-            fits = place in starts or (is_title and name not in SHORT)
-            if name in SHORT:
-                fits = fits and _can_end(name, words, place + size, names)
-            if fits and not taken & used:
-                used |= taken
-                if not _is_doubtful(name.split()[-1], words, place + size):
-                    found.add(names[name])
+    place = 0
+    while place < len(words):
+        fits = (
+            name
+            for name in longest_first
+            if words[place : place + len(name.split())] == name.split()
+            and (place in starts or (is_title and name not in SHORT))
+        )
+        name = next(fits, None)
+        if name is None:
+            place += 1
+            continue
+        place += len(name.split())
+        last = name.split()[-1]
+        if last not in SHORT or _can_end(last, words, place, names):
+            found.add(names[name])
+            starts.update(_starts_from(model, words, place))
     return found
 
 
@@ -299,33 +319,27 @@ def _can_stand_between(model: Model, word: str) -> bool:
     return (
         word in BETWEEN
         or (word.isdecimal() and len(word) > 1 and word not in model.other_cars)
-        or word in {"/", "|", ","}
+        or word in {"/", "|", ",", "&", "(", ")", "Y", "O"}
         or (model.sport_is_another_car and word == "SPORT")
     )
 
 
-def _can_end(name: str, words: list[str], place: int, trims: Iterable[str]) -> bool:
+def _can_end(last: str, words: list[str], place: int, trims: Iterable[str]) -> bool:
+    """Whether a short word is a trim, and not Spanish, by what comes after it."""
+    if last == "X":
+        after = next((word for word in words[place:] if word[0].isalnum() or word == "$"), None)
+        has_year = any(_is_year(word) for word in words[:place])  # "2012 x 2000" is a price.
+        return after is None or after in BETWEEN or (_is_year(after) and not has_year)
     if place == len(words):
         return True
     word = words[place]
+    long_trims = {trim.split()[0] for trim in trims} - SHORT  # "se le dañó" is not two trims.
+    if last == "S" and word == "/":  # "S/ 7500" and "s/ título" are not trims, but "S / SE" is two.
+        return words[place + 1 : place + 2] in [[trim] for trim in trims]
     # In capitals, "ES NUEVA" and "ES 4 CILINDROS" are verbs too.
-    if name == "ES" and word != "CON" and word[0].isalnum() and not _is_year(word):
+    if last == "ES" and word not in {"CON", "O", "Y"} and word[0].isalnum() and not _is_year(word):
         return False
-    return (
-        not word.isalpha()
-        or word in {*BETWEEN, *AFTER}
-        or word in {trim.split()[0] for trim in trims} - SHORT  # "se le dañó" is not two trims.
-    )
-
-
-def _is_doubtful(last: str, words: list[str], place: int) -> bool:
-    """An X before a price can be "por", and an S before a slash can be "S/ 7500" or "s/ título".
-    So "Rubicon x $30,000" could be a Rubicon or a Rubicon X."""
-    word = words[place] if place < len(words) else ""
-    if last == "X":
-        is_number = word[:1].isdigit() and word not in BETWEEN and not _is_year(word)
-        return is_number or word in {"$", "US", "SOLO", "MOTIVO"}
-    return last == "S" and word == "/"
+    return not word.isalpha() or word in {*BETWEEN, *AFTER} or word in long_trims
 
 
 def _is_year(word: str) -> bool:

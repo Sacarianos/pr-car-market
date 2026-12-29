@@ -66,3 +66,5 @@ These cost real time in an earlier data pipeline and apply here too.
   were filled in. Look at what a saved page says, not only at which folder it is in. PR #28.
 - Everyday Spanish passed as a trim ("se le dañó", "x $12,000"), and so did the next car in the ad.
   Test word lists with real phrases, and give up when a text names two cars. Issue #13.
+- An ad with "LE, SE y XSE" got the first trim, and SR 5 was read as SR. Read the whole list and
+  every spelling before you choose one. Issue #13.

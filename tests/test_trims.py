@@ -43,6 +43,17 @@ def test_ten_models_have_a_list() -> None:
         (CHEROKEE, "Jeep Grand Cherokee L Limited 2021", "LIMITED"),
         (TUCSON, "Hyundai Tucson SEL", "SEL"),
         (WRANGLER, "Jeep Wrangler X 2008", "X"),
+        (WRANGLER, "Jeep Wrangler Rubicon X 4x4", "RUBICON X"),
+        (F150, "Ford F-150 Raptor R 2023", "RAPTOR R"),
+        (TACOMA, "Tacoma SR-5 2015", "SR5"),
+        (TACOMA, "Tacoma SR 5 2015", "SR5"),
+        (TACOMA, "Tacoma SR.5 2015", "SR5"),
+        (TACOMA, "Tacoma SR 2015", "SR"),
+        (ROGUE, "Nissan Rogue S.V. 2020", "SV"),
+        (ROGUE, "Rogue S.L.2020", "SL"),
+        (COROLLA, "Corolla 2014 S.E.", "SE"),
+        (COROLLA, "Corolla XLE se vende", "XLE"),
+        (RAV4, "RAV4 L.E. 2015", "LE"),
         (WRANGLER, "Jeep Wrangler Rubicon X 2024 $70,000", "RUBICON X"),
     ],
 )
@@ -82,6 +93,16 @@ def test_a_trim_in_the_title(model: tuple[int, int], title: str, trim: str) -> N
         (OUTLANDER, "Mitsubishi Outlander 2019, Es 4x4"),
         (OUTLANDER, "OUTLANDER 2019 ES 4 CILINDROS"),
         (OUTLANDER, "Outlander SEL y Outlander Sport"),
+        (COROLLA, "Corolla LE / SE 2024"),
+        (COROLLA, "Corolla LE, SE"),
+        (ROGUE, "Rogue SV, S / SL"),
+        (RAV4, "RAV4 Prime se vende"),  # Not a PRIME SE.
+        (WRANGLER, "Wrangler Rubicon x partes"),
+        (WRANGLER, "Wrangler Rubicon x no usar"),
+        (WRANGLER, "Wrangler 1995 x 2000"),
+        (WRANGLER, "Wrangler 2012 x: 15,000"),
+        (WRANGLER, "Wrangler 2012 x\n15,000"),
+        (WRANGLER, "Wrangler Sport S-Tronic"),
     ],
 )
 def test_no_trim_or_two_is_unknown(model: tuple[int, int], title: str) -> None:
@@ -94,6 +115,34 @@ def test_a_version_wins_over_the_trim_it_is_made_from() -> None:
     assert find_trim(*WRANGLER, "Wrangler Sport S 2024", None) == "SPORT S"
     assert find_trim(*RAV4, "Toyota RAV4 Prime 2021", "RAV4 Prime SE 2021") == "PRIME SE"
     assert find_trim(*RAV4, "Toyota RAV4 Prime 2021", "RAV4 Prime XSE 2021") == "PRIME XSE"
+
+
+@pytest.mark.parametrize(
+    ("model", "description", "trim"),
+    [
+        (RAM, "Ram 1500 Laramie Longhorn 2022", "LONGHORN"),
+        (ROGUE, "Nissan Rogue SV Rock Creek 2024", "ROCK CREEK"),
+        (OUTLANDER, "Outlander SE Black Edition 2023", "BLACK EDITION"),
+        (CHEROKEE, "Grand Cherokee Laredo Altitude 2020", "ALTITUDE"),
+        (F150, "F150 STX Lobo", "LOBO"),
+        (WRANGLER, "Wrangler Sahara High Altitude", "HIGH ALTITUDE"),
+        (WRANGLER, "Wrangler Sport Willys", "WILLYS"),
+        (COROLLA, "Tenemos Corolla LE, SE y XSE", None),
+        (COROLLA, "Corolla LE / SE 2024", None),
+        (COROLLA, "Corolla LE 2018 y SE 2019", None),
+        (F150, "F150 XLT, Lariat y Platinum", None),
+        (WRANGLER, "Wrangler Sahara o Rubicon", None),
+        (TACOMA, "Tacoma TRD Sport y TRD Off Road", None),
+        (COROLLA, "Corolla LE, se vende", "LE"),
+        (COROLLA, "Corolla LE con aros XSE", "LE"),
+        (TACOMA, "Toyota Tacoma SR 5 2015", "SR5"),
+        (WRANGLER, "Wrangler Rubicon x viaje", None),
+    ],
+)
+def test_every_trim_after_the_model_counts_in_a_description(
+    model: tuple[int, int], description: str, trim: str | None
+) -> None:
+    assert find_trim(*model, "Se vende", description) == trim
 
 
 def test_an_outlander_sport_is_never_mixed_with_the_bigger_outlander() -> None:
