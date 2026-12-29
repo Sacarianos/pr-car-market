@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from bs4 import BeautifulSoup
 
 from car_market.ad_page import read_price
+from car_market.page_text import page_text
 
 # About 1 ad in 14 has no price, so this many on one page and not one price is no accident.
 MOST_ALL_WITHOUT_PRICE = 4
@@ -28,7 +29,7 @@ class SearchPage:
 
 
 def parse_search(html: bytes) -> SearchPage:
-    source = html.decode("windows-1252", errors="replace")
+    source = page_text(html)
     count = re.search(r">\s*(\d[\d,]*) al (\d[\d,]*) de (\d[\d,]*)\s*<", source)
     if count is None:
         raise NoAdsError("no count of ads")

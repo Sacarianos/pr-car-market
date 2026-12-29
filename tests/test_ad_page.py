@@ -285,3 +285,15 @@ def test_missing_required_field_is_an_error() -> None:
     page = load("ad_private").replace(b"Marca=49", b"Marca=")
     with pytest.raises(AdPageError, match="Marca"):
         parse_ad(page)
+
+
+def test_one_page_can_mix_two_encodings() -> None:
+    page = (
+        load("ad_private")
+        .replace(b"Toyota yaris 2015", "Toyota híbrido, SÓLO “hoy” Á".encode())
+        .replace(b"Pueblo: Dorado", "Pueblo: Bayamón".encode())
+        .replace(b"buenas  condiciones", "año nuevo, 12”".encode("windows-1252"))
+    )
+    ad = parse_ad(page)
+    assert ad.title.startswith("Toyota híbrido, SÓLO “hoy” Á")
+    assert (ad.town, ad.description) == ("Bayamón", "año nuevo, 12”")
