@@ -124,7 +124,7 @@ def test_notebook_runs_on_a_database_built_from_the_fixtures(tmp_path: Path) -> 
 
 @pytest.mark.parametrize("ads", [0, 12])
 def test_notebook_runs_with_no_ads_and_with_enough_to_compare(tmp_path: Path, ads: int) -> None:
-    corolla = {"make_id": 49, "model_id": 717, "title": "Toyota Corolla LE"}
+    corolla = {"make_id": 49, "model_id": 717, "title": "Toyota Corolla LE", "year": 2022}
     made_up = [corolla | {"dealer_id": ad % 2 * 7, "price": 12_000 + 100 * ad} for ad in range(ads)]
     database(tmp_path / "data", *made_up)
     shown = run_notebook(tmp_path)
@@ -132,3 +132,5 @@ def test_notebook_runs_with_no_ads_and_with_enough_to_compare(tmp_path: Path, ad
     assert shown.count("application/vnd.vegalite.v5+json") == (2 if ads else 0)
     assert ("$12,600" in shown) == bool(ads)  # The middle dealer price.
     assert ("$12,550" in shown) == bool(ads)  # The middle price of the LE, both sellers together.
+    assert ("From 12 used ads" in shown) == bool(ads)
+    assert ("no ads for Toyota Corolla" in shown) == (not ads)
