@@ -163,8 +163,8 @@ def is_dealer(ad: CleanAd) -> bool:
     return ad.dealer_id != 0
 
 
-def price_range(prices: list[int]) -> PriceRange:
-    if len(prices) < FEWEST_PRICES:
+def price_range(prices: list[int], fewest: int = FEWEST_PRICES) -> PriceRange:
+    if len(prices) < fewest:
         return PriceRange(len(prices), None, None, None)
     low, middle, high = quantiles(prices, n=4, method="inclusive")
     return PriceRange(len(prices), round(low), round(middle), round(high))
