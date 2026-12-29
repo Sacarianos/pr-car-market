@@ -123,8 +123,7 @@ Never follow a redirect: count it as a miss. Back off on timeouts, 429, and 5xx,
 failures in a row. A recheck also stops after 5 results pages in a row it can't read (not counting
 a make whose own ads still open), after 10 ad pages in a row that are neither an ad nor a removed
 one, when two ranges of years show the same ads, or when over half of a make's prices look different
-(with 20 or more to compare) and the 5 ads it then opens don't confirm it. The code enforces these,
-and only the human runs it.
+(with 20 or more to compare) and the 5 ads it then opens don't confirm it. The code enforces these.
 
 **Gone:** a page saved after the ad says "Anuncio no disponible" and names that same ad. All 5,394
 such pages saved by December 28, 2026 name their ad. A 403, a timeout, or a page we can't parse never

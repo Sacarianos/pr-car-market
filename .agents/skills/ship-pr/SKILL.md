@@ -1,11 +1,11 @@
 ---
 name: ship-pr
-description: Ship the current branch as a pull request - rebase, checks, review sized to the risk, PR with real evidence, CI, QA - then stop for the human to merge. Use for "/ship-pr", "ship this", or "open the PR".
+description: Ship the current branch as a pull request - rebase, checks, review sized to the risk, PR with real evidence, CI, QA, merge. Use for "/ship-pr", "ship this", or "open the PR".
 ---
 
 # ship-pr
 
-Run the steps in order. If one can't run, say why in the PR. **Never merge.** Save each
+Run the steps in order. If one can't run, say why in the PR. Save each
 command's real output in `.scratch/`: the PR quotes it.
 
 ## 1. Rebase
@@ -33,7 +33,8 @@ Measure it: `git diff --shortstat origin/main...HEAD -- . ':!uv.lock'` and
 - **Reviewer:** a subagent with fresh context that follows `.agents/skills/review-branch/SKILL.md`.
   In Claude Code that is the `reviewer` agent. No subagents available: stop and ask the human to
   run the skill in a new thread. Give it the branch name and nothing else. Fix every P0 and P1, run `make check`,
-  then run it once more. If P0 or P1 findings remain, stop and show them.
+  then run it once more. Fix what that finds too, and list it in the PR. Stop only for a P0 or P1
+  you can't fix.
 - **Blast radius:** follow the `blast-radius` skill. Not installed: name the one
   fact that makes this change safe, and prove it by running code.
 - **No Mistakes:** write the intent to `.scratch/intent.md`, then
@@ -57,14 +58,20 @@ issue with `Closes #N`.
 `gh pr checks <number> --watch --fail-fast`. On failure, read `gh run view <id> --log-failed`, fix
 the cause, push. After 2 failed attempts, stop and report.
 
-## 8. Stop
+## 8. Merge and report
 
-Get the SHA with `gh pr view <number> --json headRefOid --jq .headRefOid` and report:
+Get the SHA with `gh pr view <number> --json headRefOid --jq .headRefOid`. When CI passed on that
+commit and nothing is open, merge it:
+
+    gh pr merge <number> --squash --match-head-commit <sha>
+
+Then report:
 
     PR:        <url>
     Risk tier: <Low|Medium|High>
     Summary:   <one line>
     Look at:   <the one part a human should read closely>
-    Merge:     gh pr merge <number> --squash --match-head-commit <sha>
+    Merged:    <sha>
 
 The SHA pins the merge to the commit that was reviewed. Any later push makes it fail on purpose.
+Never merge with failed or missing checks, and never push to `main`.

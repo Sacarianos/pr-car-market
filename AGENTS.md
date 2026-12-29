@@ -30,7 +30,10 @@ CI runs `make check` and nothing else. Never add a CI step that `make check` doe
 
 - Any agent can work in this repo: Claude Code, Codex, or Antigravity. Shared rules go in this
   file, shared skills in `.agents/skills/`. Never put a rule in one agent's folder only.
-- Ship with the `ship-pr` skill. It never merges.
+- Finish the work without asking. Run the commands it needs, make the ordinary decisions, and say
+  what you decided at the end. Ask only when a mistake can't be undone or the goal isn't clear.
+- Ship with the `ship-pr` skill. It merges when CI passes.
+- An agent can run `car-market` against the site. One run at a time: check that none is going.
 - `.agents/hooks/guard.py` blocks some commands. If it blocks you, follow its message. Don't look
   for a way around it.
 - Usage is tight. Start with the cheapest model that can do the job, step up once, then stop and
