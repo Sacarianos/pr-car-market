@@ -97,6 +97,31 @@ AFTER = [
 ]
 # Between two trims of a list, besides a sign or a price.
 LIST_WORDS = ["AND", "O", "OR", "Y"]
+# After another trim, SE and LE are Spanish only before one of these: "LE, se vende". Before any
+# other word they may be a second trim. PARA is not here: "SE para piezas" can be a trim.
+VERBS = [
+    "ACEPTA",
+    "ALQUILA",
+    "BUSCA",
+    "CAMBIA",
+    "CAMBIAN",
+    "DANO",
+    "ENTREGA",
+    "FALTA",
+    "FALTAN",
+    "FUNCIONA",
+    "HACE",
+    "HIZO",
+    "NEGOCIA",
+    "OFRECE",
+    "PUEDE",
+    "REGALA",
+    "TRASPASA",
+    "VE",
+    "VENDE",
+    "VENDEN",
+    "VENDIO",
+]
 
 
 @dataclass(frozen=True)
@@ -307,6 +332,11 @@ def _read_from(model: Model, words: list[str], place: int) -> tuple[set[str], se
             names |= model.also_in_a_list
             place += len(name.split())
             continue
+        doubtful = _longest_name(names, words, place)
+        if found and doubtful is not None and names[doubtful] not in found:
+            if not _is_spanish(doubtful, words, place):
+                found.add(f"{doubtful}?")  # Maybe a second trim, so the ad is unknown.
+            break
         if model.sport_is_another_car and word == "SPORT":
             are_sport |= {True, not is_list}
         elif not _can_stand_between(model, word) and not (found and _is_separator(word)):
@@ -317,15 +347,30 @@ def _read_from(model: Model, words: list[str], place: int) -> tuple[set[str], se
 
 
 def _name_at(names: Iterable[str], words: list[str], place: int) -> str | None:
-    """The longest name here, so TRD SPORT is not SPORT. If that one is doubtful, there is none."""
-    here = [name for name in names if words[place : place + len(name.split())] == name.split()]
-    name = max(here, key=lambda name: len(name.split()), default=None)
+    """The longest name here. If that one is doubtful, there is none."""
+    name = _longest_name(names, words, place)
     if name is None:
         return None
     last = name.split()[-1]
     if last in SHORT and not _can_end(last, words, place + len(name.split()), names):
         return None
     return name
+
+
+def _longest_name(names: Iterable[str], words: list[str], place: int) -> str | None:
+    """The longest, so TRD SPORT is not SPORT."""
+    here = [name for name in names if words[place : place + len(name.split())] == name.split()]
+    return max(here, key=lambda name: len(name.split()), default=None)
+
+
+def _is_spanish(name: str, words: list[str], place: int) -> bool:
+    """Whether a doubtful name after another trim is clearly not a trim: "LE, se vende", or
+    "Sahara 2012 x $15,000". In "Sahara, X $15,000" it may be one."""
+    after = words[place + 1 : place + 2]
+    if name in {"LE", "SE"}:
+        return after != [] and after[0] in VERBS
+    is_price = after != [] and (after[0] == "$" or after[0][0].isdecimal())
+    return name == "X" and is_price and not _is_separator(words[place - 1])
 
 
 def _model_ends(model: Model, words: list[str]) -> set[int]:

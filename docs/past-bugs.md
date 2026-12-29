@@ -70,3 +70,5 @@ These cost real time in an earlier data pipeline and apply here too.
   every spelling before you choose one. Issue #13.
 - "SEL Sport" was a Sport in a title and not in a description, because each had its own rule. Read
   both with the same code. Issue #13.
+- "LE y SE disponibles" got LE, because a second trim we weren't sure of was dropped. When a check
+  can't tell, the answer is unknown, not what was found before it. Issue #13.

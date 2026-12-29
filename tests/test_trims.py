@@ -169,6 +169,36 @@ def test_every_trim_after_the_model_counts_in_a_description(
     assert find_trim(*model, "Se vende", description) == trim
 
 
+@pytest.mark.parametrize(
+    ("model", "text", "trim"),
+    [
+        (COROLLA, "Corolla LE y SE disponibles", None),
+        (COROLLA, "Corolla LE, SE disponibles", None),
+        (COROLLA, "Corolla LE / SE disponibles", None),
+        (COROLLA, "Corolla LE o SE desde $15,000", None),
+        (COROLLA, "Corolla LE 2018 y SE para la venta", None),
+        (COROLLA, "corolla le y se disponibles", None),
+        (COROLLA, "Corolla LE SE disponibles", None),
+        (ROGUE, "Rogue SV y SL disponibles", None),
+        (OUTLANDER, "Outlander SEL y ES disponibles", None),
+        (RAV4, "RAV4 XLE y LE usadas", None),
+        (WRANGLER, "Wrangler Sahara, X $15,000", None),
+        (WRANGLER, "Wrangler Rubicon, Rubicon x partes", None),
+        # Still one trim, and then Spanish.
+        (COROLLA, "COROLLA LE, SE VENDE", "LE"),
+        (COROLLA, "Corolla XLE 2015, le falta el motor", "XLE"),
+        (COROLLA, "Corolla LE 2015, le urge", "LE"),
+        (OUTLANDER, "Outlander SEL, es nueva", "SEL"),
+        (WRANGLER, "Wrangler Sahara 2012 x $15,000", "SAHARA"),
+    ],
+)
+def test_a_short_second_trim_before_any_word_makes_the_ad_unknown(
+    model: tuple[int, int], text: str, trim: str | None
+) -> None:
+    assert find_trim(*model, text, None) == trim
+    assert find_trim(*model, "Vendo", text) == trim
+
+
 def test_an_outlander_sport_is_never_mixed_with_the_bigger_outlander() -> None:
     assert find_trim(*OUTLANDER, "Mitsubishi Outlander SE 2024", None) == "SE"
     assert find_trim(*OUTLANDER, "Mitsubishi Outlander Sport 2024 SE", None) == "SPORT SE"
