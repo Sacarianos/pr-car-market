@@ -64,3 +64,5 @@ These cost real time in an earlier data pipeline and apply here too.
   would have looked wrong. Limit every kind of request, not only the common one. PR #28.
 - Older ads the site once called not available were limited like pages we couldn't read, so 5 a run
   were filled in. Look at what a saved page says, not only at which folder it is in. PR #28.
+- Everyday Spanish passed as a trim ("se le dañó", "x $12,000"), and so did the next car in the ad.
+  Test word lists with real phrases, and give up when a text names two cars. Issue #13.

@@ -36,7 +36,7 @@ BETWEEN = [
     "TYPE",
     "UNLIMITED",
 ]
-# What can stand after a short trim, besides a number, a sign, another trim, or the end.
+# What can stand after a short trim, besides a number, a sign, a longer trim, or the end.
 AFTER = [
     "ACCESS",
     "ANO",
@@ -77,7 +77,6 @@ AFTER = [
     "NUEVO",
     "PACKAGE",
     "PANORAMICA",
-    "PARA",
     "PIEL",
     "PLUS",
     "POCO",
@@ -138,7 +137,7 @@ MODELS = {
             *("TRD OFF ROAD", "WOODLAND", "PRIME", "PRIME SE", "PRIME XSE"),
         ),
         also={"TRD OFFROAD": "TRD OFF ROAD"},
-        versions={"XLE PREMIUM": "XLE"},
+        versions={"XLE PREMIUM": "XLE", "PRIME SE": "PRIME", "PRIME XSE": "PRIME"},
     ),
     (89, 1860): Model(
         ("1500",),
@@ -209,33 +208,47 @@ def find_trim(make_id: int, model_id: int, title: str, description: str | None) 
     if any(_places(parts[0], car.split()) for car in model.other_cars):
         return None
     in_title = _trims(model, parts[0], is_title=True)
-    found = in_title | _trims(model, parts[1], is_title=False)
+    in_description = _trims(model, parts[1], is_title=False)
+    found = in_title | in_description
     found -= {base for version, base in model.versions.items() if version in found}
     if len(found) > 1:
         return None
     trim = next(iter(found), None)
-    if not model.sport_is_another_car or not _is_sport(model, *parts):
+    if not model.sport_is_another_car:
         return trim
-    if in_title and "SPORT" not in parts[0]:  # The description is about another car.
+    title_cars, description_cars = (_are_sport(model, words) for words in parts)
+    if len(title_cars) > 1:
         return None
+    if "SPORT" in parts[0]:
+        if in_description and False in description_cars:
+            return None
+    elif len(description_cars) > 1 or (in_title and True in description_cars):
+        return None
+    elif True not in description_cars:
+        return trim
     return f"SPORT {trim}" if trim else "SPORT"
 
 
-def _is_sport(model: Model, title: list[str], description: list[str]) -> bool:
-    places = _after_model(model, description, is_title=False)
-    return "SPORT" in title or any(description[at : at + 1] == ["SPORT"] for at in places)
+def _are_sport(model: Model, words: list[str]) -> set[bool]:
+    """Whether each mention of the model is the Sport. Both answers mean two cars."""
+    return {
+        any(words[at : at + 1] == ["SPORT"] for at in _starts_from(model, words, end))
+        for end in _model_ends(model, words)
+    }
 
 
 def _words(text: str) -> list[str]:
     """Capital letters and numbers as words, and each sign by itself. No accents, or MÁS would
-    leave an S. Dashes go, so OFF-ROAD and OFF ROAD are the same. A small "es" stays small, because
-    it is the verb and not the trim. 4 x 4 is one word, and so is 1,8, or they would leave an X
-    and an L."""
+    leave an S. Dashes go, so OFF-ROAD and OFF ROAD are the same. "es" and "Es" stay as they are,
+    because they are the verb and not the trim. A line break is a sign. 4 x 4 is one word, and so
+    is 1,8, or they would leave an X and an L."""
     text = re.sub(r"\b([24])\s*[xX\u00d7]\s*([24])\b", r"\1X\2", text)
-    capitals = re.sub(r"\w+", lambda word: word[0] if word[0] == "es" else word[0].upper(), text)
+    capitals = re.sub(
+        r"\w+", lambda word: word[0] if word[0] in {"es", "Es"} else word[0].upper(), text
+    )
     plain = unicodedata.normalize("NFKD", capitals)
     plain = "".join(letter for letter in plain if not unicodedata.combining(letter))
-    return re.findall(r"\d+(?:[.,]\d+)+|[^\W_]+|[^\w\s-]", plain)
+    return re.findall(r"\d+(?:[.,]\d+)+|[^\W_]+|[^\w\s-]|\n", plain)
 
 
 def _trims(model: Model, words: list[str], *, is_title: bool) -> set[str]:
@@ -254,29 +267,38 @@ def _trims(model: Model, words: list[str], *, is_title: bool) -> set[str]:
                 fits = fits and _can_end(name, words, place + size, names)
             if fits and not taken & used:
                 used |= taken
-                found.add(names[name])
+                if not _is_doubtful(name.split()[-1], words, place + size):
+                    found.add(names[name])
     return found
 
 
 def _after_model(model: Model, words: list[str], *, is_title: bool) -> set[int]:
     """Every place where a trim could stand: right after the model, or after a year and such.
     A title can start with the trim, because the site already shows the model."""
-    ends = {
+    ends = _model_ends(model, words) | ({0} if is_title else set[int]())
+    return {start for end in ends for start in _starts_from(model, words, end)}
+
+
+def _model_ends(model: Model, words: list[str]) -> set[int]:
+    return {
         place + len(name.split()) for name in model.names for place in _places(words, name.split())
     }
-    starts: set[int] = set()
-    for place in ends | ({0} if is_title else set[int]()):
-        starts.add(place)
-        while place < len(words) and _can_stand_between(model, words[place]):
-            place += 1
-            starts.add(place)
+
+
+def _starts_from(model: Model, words: list[str], place: int) -> list[int]:
+    starts = [place]
+    while place < len(words) and _can_stand_between(model, words[place]):
+        place += 1
+        starts.append(place)
     return starts
 
 
 def _can_stand_between(model: Model, word: str) -> bool:
+    """One digit is an engine size or a count, like 2 L. In "1500, 2500 Laramie" the trim is the
+    other truck's."""
     return (
         word in BETWEEN
-        or word.isdecimal()
+        or (word.isdecimal() and len(word) > 1 and word not in model.other_cars)
         or word in {"/", "|", ","}
         or (model.sport_is_another_car and word == "SPORT")
     )
@@ -286,13 +308,28 @@ def _can_end(name: str, words: list[str], place: int, trims: Iterable[str]) -> b
     if place == len(words):
         return True
     word = words[place]
-    if name == "ES" and word != "CON" and word.isalpha():  # In capitals, "ES NUEVA" is a verb too.
+    # In capitals, "ES NUEVA" and "ES 4 CILINDROS" are verbs too.
+    if name == "ES" and word != "CON" and word[0].isalnum() and not _is_year(word):
         return False
     return (
         not word.isalpha()
         or word in {*BETWEEN, *AFTER}
-        or word in {trim.split()[0] for trim in trims}
+        or word in {trim.split()[0] for trim in trims} - SHORT  # "se le dañó" is not two trims.
     )
+
+
+def _is_doubtful(last: str, words: list[str], place: int) -> bool:
+    """An X before a price can be "por", and an S before a slash can be "S/ 7500" or "s/ título".
+    So "Rubicon x $30,000" could be a Rubicon or a Rubicon X."""
+    word = words[place] if place < len(words) else ""
+    if last == "X":
+        is_number = word[:1].isdigit() and word not in BETWEEN and not _is_year(word)
+        return is_number or word in {"$", "US", "SOLO", "MOTIVO"}
+    return last == "S" and word == "/"
+
+
+def _is_year(word: str) -> bool:
+    return re.fullmatch(r"(19|20)\d\d", word) is not None
 
 
 def _places(words: list[str], name: list[str]) -> list[int]:

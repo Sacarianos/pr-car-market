@@ -42,6 +42,8 @@ def test_ten_models_have_a_list() -> None:
         (ROGUE, "Nissan Rouge SV 2023", "SV"),
         (CHEROKEE, "Jeep Grand Cherokee L Limited 2021", "LIMITED"),
         (TUCSON, "Hyundai Tucson SEL", "SEL"),
+        (WRANGLER, "Jeep Wrangler X 2008", "X"),
+        (WRANGLER, "Jeep Wrangler Rubicon X 2024 $70,000", "RUBICON X"),
     ],
 )
 def test_a_trim_in_the_title(model: tuple[int, int], title: str, trim: str) -> None:
@@ -70,6 +72,16 @@ def test_a_trim_in_the_title(model: tuple[int, int], title: str, trim: str) -> N
         (F150, "Ford F-250 Lariat"),
         (TACOMA, "Toyota Tacoma TRD 4x4"),  # It doesn't say which TRD.
         (WRANGLER, "Jeep Wrangler Sahara Rubicon"),
+        (COROLLA, "Corolla 2014 se le dañó el motor"),
+        (COROLLA, "Corolla se para"),
+        (RAV4, "RAV4 2014 se le dañó el motor"),
+        (WRANGLER, "Wrangler 2008 x $12,000"),  # The x is "por".
+        (WRANGLER, "Wrangler 2008 x solo $12,000"),
+        (WRANGLER, "Jeep Wrangler Rubicon x $30,000"),  # A Rubicon, or a Rubicon X.
+        (COROLLA, "Toyota Corolla 2014 2 L"),
+        (OUTLANDER, "Mitsubishi Outlander 2019, Es 4x4"),
+        (OUTLANDER, "OUTLANDER 2019 ES 4 CILINDROS"),
+        (OUTLANDER, "Outlander SEL y Outlander Sport"),
     ],
 )
 def test_no_trim_or_two_is_unknown(model: tuple[int, int], title: str) -> None:
@@ -80,6 +92,8 @@ def test_a_version_wins_over_the_trim_it_is_made_from() -> None:
     assert find_trim(*RAV4, "RAV4 XLE", "Toyota RAV4 XLE Premium 2024") == "XLE PREMIUM"
     assert find_trim(*ROGUE, "Rogue SV 2026", "Nissan Rogue Dark Armor") == "DARK ARMOR"
     assert find_trim(*WRANGLER, "Wrangler Sport S 2024", None) == "SPORT S"
+    assert find_trim(*RAV4, "Toyota RAV4 Prime 2021", "RAV4 Prime SE 2021") == "PRIME SE"
+    assert find_trim(*RAV4, "Toyota RAV4 Prime 2021", "RAV4 Prime XSE 2021") == "PRIME XSE"
 
 
 def test_an_outlander_sport_is_never_mixed_with_the_bigger_outlander() -> None:
@@ -91,6 +105,13 @@ def test_an_outlander_sport_is_never_mixed_with_the_bigger_outlander() -> None:
     # The title is about one car and the description about another.
     other = "También tenemos Outlander Sport 2023"
     assert find_trim(*OUTLANDER, "Mitsubishi Outlander SE 2024", other) is None
+    both = "Outlander SE 2024. También tenemos Outlander Sport 2023"
+    assert find_trim(*OUTLANDER, "Mitsubishi Outlander 2024", both) is None
+    bigger = "También tenemos Outlander SEL 2024"
+    assert find_trim(*OUTLANDER, "Mitsubishi Outlander Sport 2022", bigger) is None
+    # The same car, with its name cut short.
+    short = "La Outlander está como nueva"
+    assert find_trim(*OUTLANDER, "Mitsubishi Outlander Sport 2022", short) == "SPORT"
 
 
 @pytest.mark.parametrize(
@@ -101,6 +122,11 @@ def test_an_outlander_sport_is_never_mixed_with_the_bigger_outlander() -> None:
         ("Tiene aros XSE y motor nuevo", None),  # A part of another trim.
         ("Se vende. El Corolla se ve nuevo", None),
         ("Tenemos RAV4 XLE y Tacoma SR5", None),
+        ("El Corolla se le daño la transmision", None),
+        ("Corolla 2016\nS/ 7500", None),
+        ("Corolla 2016 S/ 7500", None),
+        ("Corolla SE\nUn dueño", "SE"),
+        ("Corolla 2018\nLE falta el motor", None),
         (None, None),
     ],
 )
@@ -116,6 +142,14 @@ def test_a_title_and_a_description_that_disagree_are_unknown() -> None:
 
 def test_the_word_es_does_not_hide_the_real_trim() -> None:
     assert find_trim(*OUTLANDER, "Outlander SE 2019", "La Outlander es automatica") == "SE"
+
+
+def test_the_next_line_or_the_next_truck_is_not_the_trim() -> None:
+    assert find_trim(*OUTLANDER, "Outlander", "Mitsubishi Outlander 2019\nEs 4 cilindros") is None
+    assert find_trim(*OUTLANDER, "Outlander", "Mitsubishi Outlander 2019\nES, con piel") is None
+    assert find_trim(*WRANGLER, "Wrangler", "Vendo Wrangler 2012 x 15,000") is None
+    assert find_trim(*RAM, "Ram 1500 2022", "Tenemos Ram 1500, 2500 Laramie") is None
+    assert find_trim(*RAM, "Ram 1500 2022", "Ram 1500 2022 Laramie") == "LARAMIE"
 
 
 def test_other_models_have_no_trims() -> None:
