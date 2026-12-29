@@ -163,6 +163,12 @@ Every ad found is saved. These rules only decide what the analysis counts.
   title, short ones like SE count only there or at the start, because "se vende" is Spanish. None,
   or more than one, is unknown, and the notebook shows how many are. A version wins over its base:
   XLE Premium over XLE. An Outlander Sport is a different car, so its trims start with SPORT.
+- For one car, `fair.py` takes the used ads for the same model up to 1 year older or newer, and only
+  its trim when 8 or more ads say it. Each price is adjusted to the car's year and mileage, by how
+  much those same ads change with both. It shows the middle and the middle half, for dealers,
+  private sellers, and both. Under 8 ads it shows no price. We tested it by hiding saved ads and
+  guessing their price: with 5 to 7 similar ads, the range held only 28% of them, when it should
+  hold about half. With a trim the middle price missed by 5.6%, and without one by 10%.
 - Dealers ask more for the same model mostly because their cars are newer. Compare the same model
   and year, or show the middle year of each side.
 
