@@ -187,12 +187,14 @@ def test_miles_still_count_when_the_newer_cars_have_more(tmp_path: Path) -> None
     assert few.middle > many.middle
 
 
+OUTLANDER = {"make_id": 35, "make": "Mitsubishi", "model_id": 1198, "model": "Outlander"}
+
+
 def test_the_two_outlanders_are_never_compared(tmp_path: Path) -> None:
-    outlander = {"make_id": 35, "make": "Mitsubishi", "model_id": 1198, "model": "Outlander"}
-    big = same_car(8, title="Mitsubishi Outlander SE 2020", **outlander)
+    big = same_car(8, title="Mitsubishi Outlander SE 2020", **OUTLANDER)
     small = [
         ad | {"price": ad["price"] - 5_000, "mileage": ad["mileage"] + 100}
-        for ad in same_car(8, title="Mitsubishi Outlander Sport SE 2020", **outlander)
+        for ad in same_car(8, title="Mitsubishi Outlander Sport SE 2020", **OUTLANDER)
     ]
     saved = ads(tmp_path, *big, *small)
     car = {"make": "Mitsubishi", "model": "Outlander", "mileage": 50_002}
@@ -201,6 +203,45 @@ def test_the_two_outlanders_are_never_compared(tmp_path: Path) -> None:
     found = ask(saved, **(car | {"mileage": 50_102, "trim": "sport"}))
     assert (found.together.ads, found.left_out) == (8, {"another car, the bigger Outlander": 8})
     assert ask(saved, **(car | {"mileage": 50_102, "trim": "Sport SE"})).trim == "SPORT SE"
+
+
+def test_an_ad_that_could_be_either_outlander_is_left_out_of_both(tmp_path: Path) -> None:
+    big = same_car(7, title="Mitsubishi Outlander 2020", **OUTLANDER)
+    two_trims = same_car(1, title="Mitsubishi Outlander SEL y ES 2020", **OUTLANDER)
+    small = same_car(7, title="Mitsubishi Outlander Sport 2020", **OUTLANDER)
+    small_two_trims = same_car(1, title="Mitsubishi Outlander Sport SE, ES 2020", **OUTLANDER)
+    either = same_car(
+        3,
+        title="Mitsubishi Outlander Sport 2020",
+        description="Mitsubishi Outlander SE 2020 como nueva",
+        **OUTLANDER,
+    )
+    saved = ads(tmp_path, *big, *two_trims, *small, *small_two_trims, *either)
+    car = {"make": "Mitsubishi", "model": "Outlander", "mileage": 50_002}
+    not_clear = {"Outlander or Outlander Sport, not clear": 3}
+    found = ask(saved, **car)
+    assert found.together.ads == 8
+    assert found.left_out == {"another car, the Outlander Sport": 8} | not_clear
+    found = ask(saved, **car, trim="Sport")
+    assert found.together.ads == 8
+    assert found.left_out == {"another car, the bigger Outlander": 8} | not_clear
+
+
+def test_asking_for_the_outlander_sport_takes_every_trim_of_it(tmp_path: Path) -> None:
+    plain = same_car(8, title="Mitsubishi Outlander Sport 2020", **OUTLANDER)
+    se = same_car(9, title="Mitsubishi Outlander Sport SE 2020", **OUTLANDER)
+    car = {"make": "Mitsubishi", "model": "Outlander", "mileage": 50_002}
+    found = ask(ads(tmp_path, *plain, *se), **car, trim="sport")
+    assert (found.trim, found.together.ads) == (None, 17)
+    assert "Only Outlander Sport ads, every trim together." in found.notes()
+
+
+def test_sport_is_still_a_trim_of_other_models(tmp_path: Path) -> None:
+    rav4 = {"model_id": 709, "model": "RAV4"}
+    sport = same_car(8, title="Toyota RAV4 Sport 2020", **rav4)
+    le = same_car(8, title="Toyota RAV4 LE 2020", **rav4)
+    found = ask(ads(tmp_path, *sport, *le), model="RAV4", mileage=50_002, trim="Sport")
+    assert (found.trim, found.together.ads) == ("SPORT", 8)
 
 
 def test_it_says_these_are_asking_prices(tmp_path: Path) -> None:

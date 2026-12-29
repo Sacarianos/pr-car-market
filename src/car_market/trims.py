@@ -252,26 +252,35 @@ def find_trim(make_id: int, model_id: int, title: str, description: str | None) 
     parts = [_words(title), _words(description or "")]
     if any(_places(parts[0], car.split()) for car in model.other_cars):
         return None
-    in_title, title_cars = _read(model, parts[0])
-    in_title |= _long_trims(model, parts[0])
-    in_description, description_cars = _read(model, parts[1])
-    found = in_title | in_description
+    found = _read(model, parts[0])[0] | _long_trims(model, parts[0]) | _read(model, parts[1])[0]
     found -= {base for version, base in model.versions.items() if version in found}
     if len(found) > 1:
         return None
     trim = next(iter(found), None)
     if not model.sport_is_another_car:
         return trim
-    if len(title_cars) > 1:
+    sport = is_sport(model, title, description)
+    if sport is None:
         return None
-    if "SPORT" in parts[0]:
-        if in_description and False in description_cars:
-            return None
-    elif len(description_cars) > 1 or (in_title and True in description_cars):
-        return None
-    elif True not in description_cars:
+    if not sport:
         return trim
     return f"SPORT {trim}" if trim else "SPORT"
+
+
+def is_sport(model: Model, title: str, description: str | None) -> bool | None:
+    """Whether an ad for a model whose Sport is another car is for the Sport. None when the ad
+    names both cars and it isn't clear which one it sells."""
+    words = _words(title)
+    in_title, title_cars = _read(model, words)
+    in_title |= _long_trims(model, words)
+    in_description, description_cars = _read(model, _words(description or ""))
+    if len(title_cars) > 1:
+        return None
+    if "SPORT" in words:
+        return None if in_description and False in description_cars else True
+    if len(description_cars) > 1 or (in_title and True in description_cars):
+        return None
+    return True in description_cars
 
 
 def _words(text: str) -> list[str]:

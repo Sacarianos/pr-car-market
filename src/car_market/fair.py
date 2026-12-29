@@ -8,7 +8,7 @@ from math import exp, log
 
 from car_market.clean import HIGHEST_MILEAGE, CleanAd
 from car_market.market import PriceRange, is_dealer, price_range
-from car_market.trims import MODELS
+from car_market.trims import MODELS, is_sport
 
 # Chosen by hiding 5,000 saved ads one at a time and guessing each from the rest, December 29, 2026.
 # The range should hold about half of the hidden prices. It held 26% with 3 or 4 similar ads, 39%
@@ -74,7 +74,9 @@ def fair_price(
     similar = [ad for ad in same_years if reasons[ad.ad_id] is None]
     remarks: list[str] = []
     by_trim = False
-    if asked_trim:
+    if asked_trim == "SPORT" and _sport_is_another_car(same_model[0]):
+        remarks.append(f"Only {same_model[0].model} Sport ads, every trim together.")
+    elif asked_trim:
         of_trim = [ad for ad in similar if ad.trim == asked_trim]
         gap = _gap(of_trim, year, mileage, asked_trim)
         by_trim = gap is None
@@ -156,17 +158,21 @@ def _why_not(ad: CleanAd) -> str | None:
     return next((str(reason) for reason in ad.reasons), NOT_USED)
 
 
+def _sport_is_another_car(ad: CleanAd) -> bool:
+    model = MODELS.get((ad.make_id, ad.model_id))
+    return model is not None and model.sport_is_another_car
+
+
 def _other_car(ad: CleanAd, asked_trim: str | None) -> str | None:
     """The site files the Outlander Sport, a smaller car, under Outlander."""
-    model = MODELS.get((ad.make_id, ad.model_id))
-    if model is None or not model.sport_is_another_car:
+    if not _sport_is_another_car(ad):
         return None
-    is_sport = (ad.trim or "").startswith("SPORT")
-    if is_sport == (asked_trim or "").startswith("SPORT"):
+    sport = is_sport(MODELS[ad.make_id, ad.model_id], ad.title, ad.description)
+    if sport is None:
+        return f"{ad.model} or {ad.model} Sport, not clear"
+    if sport == (asked_trim or "").startswith("SPORT"):
         return None
-    return (
-        f"another car, the {ad.model} Sport" if is_sport else f"another car, the bigger {ad.model}"
-    )
+    return f"another car, the {ad.model} Sport" if sport else f"another car, the bigger {ad.model}"
 
 
 def _adjusted(ads: list[CleanAd], year: int, mileage: int) -> tuple[dict[int, int], list[str]]:
