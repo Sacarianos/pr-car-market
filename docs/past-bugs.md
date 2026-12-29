@@ -76,3 +76,5 @@ These cost real time in an earlier data pipeline and apply here too.
   Show no number outside what the data covers. PR #31.
 - An ad naming both the Outlander and the Outlander Sport has no trim, so it was priced as the bigger
   one. A blank can mean "none named" or "can't tell", so ask which before you use it. PR #31.
+- Towns, titles, and seller names had broken accents ("BayamÃ³n") for a week. The site says
+  windows-1252 and sends UTF-8 in the same page. Check the encoding in every text field. PR #32.

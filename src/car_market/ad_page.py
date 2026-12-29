@@ -7,6 +7,8 @@ from urllib.parse import parse_qs, urlsplit
 
 from bs4 import BeautifulSoup, Tag
 
+from car_market.page_text import page_text
+
 # An allowlist by image file name. The new-car badge has no name or id to go by.
 CONDITION_BADGES = {
     "Usado_Small.png": "Usado",
@@ -56,8 +58,7 @@ class Ad:
 
 
 def parse_ad(html: bytes) -> Ad:
-    # A few footer bytes are not valid windows-1252, so a strict decode would reject every page.
-    source = html.decode("windows-1252", errors="replace")
+    source = page_text(html)
     # Some dealers have a negative number.
     ids = re.search(r"AddDataLog\(\s*1\s*,\s*(\d+)\s*,\s*(-?\d+)\s*,", source)
     if re.search(r">\s*Anuncio no disponible\s*</span>", source):

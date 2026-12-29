@@ -33,7 +33,8 @@ Ids rose by about 620 a day in December. Not every id has to be a car ad.
 three other named bots from the whole site. Everyone else is only kept out of `/tomtom-sdk/`. It
 says nothing about commercial use and sets no crawl delay.
 
-**Encoding:** `windows-1252`.
+**Encoding:** mixed on one page. The site says `windows-1252`, but titles, towns, seller names, and
+price notes come as UTF-8.
 
 **Search page:** `/UDTransListingADV.asp`, GET. 30 ads per page.
 
