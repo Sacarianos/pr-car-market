@@ -28,6 +28,8 @@ def test_ten_models_have_a_list() -> None:
         (COROLLA, "COROLLA / LE / SOLO 11MIL MILLAS", "LE"),
         (COROLLA, "SE", "SE"),
         (COROLLA, "XSE", "XSE"),
+        (OUTLANDER, "2024 Mitsubishi Outlander ES", "ES"),
+        (OUTLANDER, "OUTLANDER ES 2022", "ES"),
         (F150, "FORD F-150 XL 4X4", "XL"),
         (F150, "Ford F150 King Ranch", "KING RANCH"),
         (TACOMA, "Tacoma TRD Off-Road 2022", "TRD OFF ROAD"),
@@ -56,6 +58,11 @@ def test_a_trim_in_the_title(model: tuple[int, int], title: str, trim: str) -> N
         (COROLLA, "Toyota Corolla LE o SE"),  # Two trims.
         (COROLLA, "Toyota Corolla Cross LE 2022"),  # Another car.
         (OUTLANDER, "Outlander es ideal para la familia"),
+        (OUTLANDER, "Outlander es nuevo"),
+        (OUTLANDER, "OUTLANDER ES AUTOMATICA"),
+        (OUTLANDER, "La Outlander es 2019"),
+        (RAM, "Ram 2500 Rebel 2024"),
+        (F150, "Ford F-250 Lariat"),
         (TACOMA, "Toyota Tacoma TRD 4x4"),  # It doesn't say which TRD.
         (WRANGLER, "Jeep Wrangler Sahara Rubicon"),
     ],
@@ -95,6 +102,10 @@ def test_the_description_counts_only_right_after_the_model(
 
 def test_a_title_and_a_description_that_disagree_are_unknown() -> None:
     assert find_trim(*COROLLA, "Toyota Corolla LE", "Toyota Corolla SE 2018") is None
+
+
+def test_the_word_es_does_not_hide_the_real_trim() -> None:
+    assert find_trim(*OUTLANDER, "Outlander SE 2019", "La Outlander es automatica") == "SE"
 
 
 def test_other_models_have_no_trims() -> None:

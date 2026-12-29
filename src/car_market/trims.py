@@ -121,6 +121,7 @@ MODELS = {
             *("RAPTOR", "RAPTOR R", "LOBO", "HARLEY DAVIDSON"),
         ),
         versions={"RAPTOR R": "RAPTOR", "LOBO": "STX"},
+        other_cars=("F250", "F 250", "F350", "F 350"),
     ),
     (49, 713): Model(
         ("TACOMA",),
@@ -152,6 +153,7 @@ MODELS = {
             "LIMITED LONGHORN": "LONGHORN",
         },
         versions={"LONGHORN": "LARAMIE"},
+        other_cars=("2500", "3500"),
     ),
     (36, 893): Model(
         ("ROGUE", "ROUGE", "ROUGUE", "ROGU"),
@@ -223,8 +225,10 @@ def find_trim(make_id: int, model_id: int, title: str, description: str | None) 
 
 def _words(text: str) -> list[str]:
     """Capital letters and numbers as words, and each sign by itself. No accents, or MÁS would
-    leave an S. Dashes go, so OFF-ROAD and OFF ROAD are the same."""
-    plain = unicodedata.normalize("NFKD", text.upper())
+    leave an S. Dashes go, so OFF-ROAD and OFF ROAD are the same. A small "es" stays small, because
+    it is the verb and not the trim."""
+    capitals = re.sub(r"\w+", lambda word: word[0] if word[0] == "es" else word[0].upper(), text)
+    plain = unicodedata.normalize("NFKD", capitals)
     plain = "".join(letter for letter in plain if not unicodedata.combining(letter))
     return re.findall(r"[^\W_]+|[^\w\s-]", plain)
 
@@ -242,7 +246,7 @@ def _trims(model: Model, words: list[str], *, is_title: bool) -> set[str]:
             taken = set(range(place, place + size))
             fits = place in starts or (is_title and name not in SHORT)
             if name in SHORT:
-                fits = fits and _can_end(words, place + size, names)
+                fits = fits and _can_end(name, words, place + size, names)
             if fits and not taken & used:
                 used |= taken
                 found.add(names[name])
@@ -273,10 +277,12 @@ def _can_stand_between(model: Model, word: str) -> bool:
     )
 
 
-def _can_end(words: list[str], place: int, trims: Iterable[str]) -> bool:
+def _can_end(name: str, words: list[str], place: int, trims: Iterable[str]) -> bool:
     if place == len(words):
         return True
     word = words[place]
+    if name == "ES" and word != "CON" and word.isalpha():  # In capitals, "ES NUEVA" is a verb too.
+        return False
     return (
         not word.isalpha()
         or word in {*BETWEEN, *AFTER}
