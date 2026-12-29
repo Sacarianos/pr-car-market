@@ -164,7 +164,8 @@ Every ad found is saved. These rules only decide what the analysis counts.
   or more than one, is unknown, and the notebook shows how many are. A version wins over its base:
   XLE Premium over XLE. An Outlander Sport is a different car, so its trims start with SPORT.
 - For one car, `fair.py` takes the used ads for the same model up to 1 year older or newer, and only
-  its trim when enough ads say it. Each price is adjusted to the car's year and mileage, by how much
+  its trim when enough ads say it and they reach the car's year and mileage. Otherwise it takes every
+  trim, and the notes say so. Each price is adjusted to the car's year and mileage, by how much
   those same ads change with both. It shows the middle and the middle half, for dealers, private
   sellers, and both. An Outlander is never compared with an Outlander Sport, and an ad that could
   be either is left out.
