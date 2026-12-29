@@ -327,10 +327,11 @@ def test_ads_that_are_up_but_not_listed_do_not_stop_the_run(site: Site) -> None:
         site.unlisted.add(FIRST + 10 + make)
     assert cli.main(["load"]) == 0
     site.ads[FIRST] = ("$7,500", 49, 2016)
-    for _ in range(2):  # The second time, those ads were opened lately.
+    for _ in range(2):  # The second time, those ads were opened lately. Each is still a check.
         assert run() == 1
         assert site.popups.pop() == "8 results pages could not be read. See the terminal"
-        assert site.opened == [*range(FIRST + 11, FIRST + 19), FIRST]
+    small = range(FIRST + 11, FIRST + 19)
+    assert site.opened == [*small, FIRST, *small]
 
 
 def test_a_make_that_shrinks_while_it_is_read_is_still_read_whole(
@@ -551,10 +552,52 @@ def test_our_ads_that_open_to_a_bad_page_are_named_once_and_do_not_block_the_res
     assert len(site.opened) == before + 2 + recheck.MOST_TO_TRY_AGAIN
     capsys.readouterr()
     assert run() == 0  # Already told. A few are tried again, in turns, until one opens.
-    assert "5 ads opened to a page we could not read" in capsys.readouterr().err
+    printed = capsys.readouterr().err
+    assert "5 ads opened to a page we could not read" in printed
+    assert "6 more that failed before wait for another run" in printed
     site.answers.clear()
     for _ in range(3):
         assert run() == 0
     before = len(site.opened)
     assert run() == 0
     assert len(site.opened) == before
+
+
+def test_ads_loaded_from_not_ads_are_not_older_ads(site: Site) -> None:
+    """A parser fix loaded them, so they are ours. As older ads they took every retry."""
+    for number in range(recheck.MOST_TO_TRY_AGAIN + 1):
+        have(FIRST - 10 - number, folder="not_ads")
+        site.ads[FIRST - 10 - number] = ("$7,900", 49, 2016)
+    assert cli.main(["load"]) == 0
+    site.ads[FIRST - 1] = ("$5,000", 49, 2016)
+    site.answers[f"AutoNumAnuncio={FIRST - 1}"] = BLOCKED
+    assert run() == 0
+    site.answers.clear()
+    assert run() == 0
+    assert site.opened == [FIRST - 1, FIRST - 1]
+    assert (PAGES / f"{FIRST - 1}.html.gz").exists()
+
+
+def test_a_block_right_after_another_run_still_stops(site: Site) -> None:
+    """Every ad was opened lately, so none is due. One is opened anyway, to tell a block."""
+    for make in range(60, 80):
+        have(FIRST + make, make=make)
+        have(FIRST + make, make=make, days_ago=1, folder="rechecks/a")
+    assert cli.main(["load"]) == 0
+    site.answers["clasificadosonline"] = BLOCKED
+    assert run() == 1
+    assert len(site.searched) == recheck.MAX_UNREADABLE_IN_A_ROW
+    assert "can't be read" in site.popups[0]
+
+
+def test_a_block_after_the_most_ads_were_opened_still_stops(
+    site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(recheck, "MOST_TO_OPEN", 1)
+    for make in range(60, 80):
+        have(FIRST + make, make=make)
+        site.answers[f"Marca={make}"] = BLOCKED
+    assert cli.main(["load"]) == 0
+    site.ads[FIRST] = ("$7,500", 49, 2016)
+    assert run() == 1
+    assert len(site.searched) == 1 + recheck.MAX_UNREADABLE_IN_A_ROW

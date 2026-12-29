@@ -171,5 +171,6 @@ The work and its order are in the GitHub issues under #3. Each one lists what bl
   once a week. The first recheck will show it.
 - What does a search with no ads look like? Until we know, the recheck opens the ads we have there,
   10 at most, and believes the search only if they are all removed. With none of ours there it
-  counts the search as not proven.
+  counts the search as not proven. With all of ours there opened lately, it still opens one, to
+  tell an empty search from a block.
 - What counts as a good deal, and which trends to show. Decide after seeing real data.

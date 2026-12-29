@@ -56,3 +56,7 @@ These cost real time in an earlier data pipeline and apply here too.
   ours are gone" is also true of none. Handle zero by itself, and report it. PR #28.
 - Our own ads that opened to a page we couldn't read counted as opened fine and were tried first
   every run. Count them apart, say so, and leave them for the end. PR #28.
+- Ads loaded from `not_ads` after a parser fix looked never saved, so they took every retry on every
+  run. Ask the database what we have, not only the folder. PR #28.
+- With no ad due to be opened, a block was called normal and the run kept searching. A check that
+  looked at nothing proves nothing. PR #28.

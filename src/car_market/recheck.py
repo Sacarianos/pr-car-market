@@ -65,6 +65,7 @@ class RecheckResult:
     not_opened: int = 0  # Changed or missing ads past the most to open in one run.
     odd: int = 0  # Opened ads whose page could not be read.
     newly_odd: int = 0  # The ones of ours that opened well before.
+    held_back: int = 0  # Changed or missing ads that failed before, not tried in this run.
     older: int = 0
     older_left: int | None = None  # None when the run ended before counting them.
     failed: int = 0
@@ -91,10 +92,12 @@ def recheck(
     try:
         with open_browser() as fetch:
             visitor = Visitor(fetch, sleep, log)
+            this_run = _Run(visitor, folder, known, result, now, log)
             try:
-                _Run(visitor, folder, known, result, now, log).go(old_ads)
+                this_run.go(old_ads)
             finally:
                 result.failed = visitor.failed
+                result.held_back = len(this_run.again - this_run.opened)
             if visitor.stopped:
                 result.problem = f"stopped early: {visitor.stopped}"
             else:
@@ -179,7 +182,9 @@ class _Run:
 
         saved = saved_ids(self.folder)
         # A newer ad is left to the daily run, which starts from the newest one saved.
-        older = {ad_id for ad_id in self.result.listed - saved if ad_id < max(saved, default=0)}
+        # One of ours may be in `not_ads` only, loaded from there after a parser fix.
+        never_saved = self.result.listed - saved - self.known.keys()
+        older = {ad_id for ad_id in never_saved if ad_id < max(saved, default=0)}
         # `load` reads these again after a parser fix, so trying them is only for a page that was
         # bad that day. A few a run, the longest ago first, or they would block all the others.
         tried = {
@@ -323,7 +328,10 @@ class _Run:
             self.result.unproven += 1
             self.log(f"{where}: {error}, and we have none there to check that with")
             return False
-        opened = self._open_ours([ad_id for ad_id in ours if not ours[ad_id].asked_lately])
+        can_tell = [ad_id for ad_id in ours if ad_id not in self.failed_before]
+        due = [ad_id for ad_id in ours if not ours[ad_id].asked_lately]
+        # With none due, open one anyway: only an ad that opens tells this from a block.
+        opened = self._open_ours(due if set(due) & set(can_tell) else [*due, *can_tell[:1]])
         self.result.missing += opened.total
         if self.visitor.stopped:
             return False
@@ -331,7 +339,7 @@ class _Run:
             self.log(f"{where}: no ads, and ours are all gone")
             return True
         # Pages of ads still open, so this is no sign of a block.
-        normal = opened.there + opened.removed == opened.total
+        normal = opened.total > 0 and opened.odd == 0
         self._unreadable(where, error, maybe_blocked=not normal)
         return False
 

@@ -126,7 +126,8 @@ def recheck_live(folder: Path, old_ads: int) -> int:
         f"{result.unreadable} results pages could not be read. {result.failed} failed requests\n"
         f"opened {result.other_price} with another price and {result.missing} that were not "
         f"listed. {result.older} older ads saved, {left}\n"
-        f"{result.odd} ads opened to a page we could not read. {result.unproven} searches showed "
+        f"{result.odd} ads opened to a page we could not read, and {result.held_back} more that "
+        f"failed before wait for another run. {result.unproven} searches showed "
         "no ads, and we have none there to check that with"
     )
     return _load_and_tell(folder, result.problem)
