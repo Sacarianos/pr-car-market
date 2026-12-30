@@ -78,3 +78,6 @@ These cost real time in an earlier data pipeline and apply here too.
   one. A blank can mean "none named" or "can't tell", so ask which before you use it. PR #31.
 - Towns, titles, and seller names had broken accents ("BayamÃ³n") for a week. The site says
   windows-1252 and sends UTF-8 in the same page. Check the encoding in every text field. PR #32.
+- The site files the Bronco Sport under Bronco, so one fair price mixed two cars, one asking about
+  half. Half of the ads don't say which one they sell. Before you group ads by the site's model
+  name, look for two groups of prices in it. PR #33.

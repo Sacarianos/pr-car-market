@@ -8,7 +8,7 @@ from math import exp, log
 
 from car_market.clean import HIGHEST_MILEAGE, CleanAd
 from car_market.market import PriceRange, is_dealer, price_range
-from car_market.trims import MODELS, is_sport
+from car_market.trims import MODELS, WITH_ANOTHER_SPORT, is_sport
 
 # Chosen by hiding 5,000 saved ads one at a time and guessing each from the rest, December 29, 2026.
 # The range should hold about half of the hidden prices. It held 26% with 3 or 4 similar ads, 39%
@@ -76,6 +76,11 @@ def fair_price(
     by_trim = False
     if asked_trim == "SPORT" and _sport_is_another_car(same_model[0]):
         remarks.append(f"Only {same_model[0].model} Sport ads, every trim together.")
+    elif _plain_name_is_unclear(same_model[0]):
+        remarks.append(
+            f"Only ads that name an engine or trim the {same_model[0].model} Sport doesn't have. "
+            "Those are often the pricier ones, so this may lean high."
+        )
     elif asked_trim:
         of_trim = [ad for ad in similar if ad.trim == asked_trim]
         gap = _gap(of_trim, year, mileage, asked_trim)
@@ -138,7 +143,10 @@ def _known_trim(ad: CleanAd, trim: str | None) -> str | None:
     if trim is None or not trim.strip():
         return None
     wanted = " ".join(trim.split()).upper()
-    model = MODELS.get((ad.make_id, ad.model_id))
+    ids = ad.make_id, ad.model_id
+    model = MODELS.get(ids)
+    if model is None and ids in WITH_ANOTHER_SPORT and wanted == "SPORT":
+        return wanted
     if model is None:
         raise UnknownModelError(f"{ad.make} {ad.model} has no list of trims. Leave the trim out")
     known = [*model.trims]
@@ -159,15 +167,20 @@ def _why_not(ad: CleanAd) -> str | None:
 
 
 def _sport_is_another_car(ad: CleanAd) -> bool:
-    model = MODELS.get((ad.make_id, ad.model_id))
-    return model is not None and model.sport_is_another_car
+    return (ad.make_id, ad.model_id) in WITH_ANOTHER_SPORT
+
+
+def _plain_name_is_unclear(ad: CleanAd) -> bool:
+    model = WITH_ANOTHER_SPORT.get((ad.make_id, ad.model_id))
+    return model is not None and bool(model.sport_engines)
 
 
 def _other_car(ad: CleanAd, asked_trim: str | None) -> str | None:
-    """The site files the Outlander Sport, a smaller car, under Outlander."""
+    """The site files the Outlander Sport, a smaller car, under Outlander, and the Bronco Sport
+    under Bronco."""
     if not _sport_is_another_car(ad):
         return None
-    sport = is_sport(MODELS[ad.make_id, ad.model_id], ad.title, ad.description)
+    sport = is_sport(WITH_ANOTHER_SPORT[ad.make_id, ad.model_id], ad.title, ad.description)
     if sport is None:
         return f"{ad.model} or {ad.model} Sport, not clear"
     if sport == (asked_trim or "").startswith("SPORT"):
