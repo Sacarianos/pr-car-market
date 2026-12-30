@@ -168,8 +168,9 @@ Every ad found is saved. These rules only decide what the analysis counts.
   its trim when enough ads say it and they reach the car's year and mileage. Otherwise it takes every
   trim, and the notes say so. Each price is adjusted to the car's year and mileage, by how much
   those same ads change with both. It shows the middle and the middle half, for dealers, private
-  sellers, and both. An Outlander is never compared with an Outlander Sport, and an ad that could
-  be either is left out.
+  sellers, and both. An Outlander is never compared with an Outlander Sport, nor a Bronco with a
+  Bronco Sport, and an ad that could be either is left out. Many sellers of a Bronco Sport write
+  only "Bronco", so that alone is unclear: it takes an engine or a trim that only one of them has.
 - It shows no price under 8 ads, or for a year or mileage past the ones in the ads. We chose 8 by
   hiding saved ads and guessing their price. The range should hold about half of them: it held 39%
   with 5 to 7 similar ads, 42% with 8 to 11, and 48% with 50 or more. The worst miss went from 345%

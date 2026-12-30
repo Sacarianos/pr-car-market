@@ -7,7 +7,7 @@ from test_clean import database
 
 from car_market.clean import clean_ads
 from car_market.market import PriceRange, TrimCount, TrimPrices, count_trims, trim_prices
-from car_market.trims import MODELS, find_trim
+from car_market.trims import BRONCO, MODELS, find_trim, is_sport
 
 COROLLA, F150, TACOMA, RAV4 = (49, 717), (18, 982), (49, 713), (49, 709)
 RAM, ROGUE, OUTLANDER = (89, 1860), (36, 893), (35, 1198)
@@ -282,3 +282,34 @@ def test_each_trim_has_its_own_count_and_price(tmp_path: Path) -> None:
         TrimPrices("SE", PriceRange(1, None, None, None), 2020),
         TrimPrices(None, PriceRange(6, 15_000, 15_000, 15_000), 2018),
     ]
+
+
+@pytest.mark.parametrize(
+    ("title", "description", "sport"),
+    [
+        ("Ford Bronco Sport 2021", None, True),
+        ("Broncosport Badlands 2022", None, True),
+        ("SPORT GRIS", None, True),
+        ("2022 Ford Bronco Sunroof", "Ford Bronco Sport 2022 Equipado", True),
+        ("Ford Bronco 2023", "Motor 1.5L, 15,365 millas", True),
+        ("Ford Bronco Sport 2022", "suspension HOSS 2.0", True),
+        ("Ford Bronco Raptor 2023", None, False),
+        ("Ford Bronco 4X4 Sasquatch 2026", None, False),
+        ("Bronco wild track 2022", None, False),
+        ("BRONCO BIG BEND 2024", "Motor 2.3 Litros Ecoboost", False),
+        ("SHADOW BLK / 2.7L,V6,4X4 / OUTERBANKS", None, False),
+        # Both cars come as a Big Bend, an Outer Banks, or a Badlands.
+        ("Ford Bronco Big Bend 2021", None, None),
+        ("FORD BRONCO OUTER BANKS 2022", "Ford Bronco Badlands", None),
+        ("Ford", None, None),
+        # A price or a count is not an engine.
+        ("Ford Bronco 2021", "2.7 millones de razones", None),
+        # The ad says two things that can't both be true.
+        ("Ford Bronco Sport 2021", "Motor 2.7L V6", None),
+        ("Ford Bronco Raptor 2023", "Motor 1.5L", None),
+        ("Ford Bronco Raptor 2023", "Tambien Bronco Sport 2022", None),
+        ("Ford Bronco 2023", "Motores 1.5L y 2.7L", None),
+    ],
+)
+def test_which_bronco_an_ad_sells(title: str, description: str | None, sport: bool | None) -> None:
+    assert is_sport(BRONCO, title, description) is sport

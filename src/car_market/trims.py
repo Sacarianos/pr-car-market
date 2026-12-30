@@ -5,6 +5,7 @@ import re
 import unicodedata
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from itertools import pairwise
 
 # These are also Spanish words ("se vende", "es del 2019"), sizes, or letters. They count only
 # right after the model's name or at the start of a title, and only before something that can follow
@@ -137,6 +138,10 @@ class Model:
     versions: Mapping[str, str] = field(default_factory=dict[str, str])
     other_cars: tuple[str, ...] = ()  # Models that sellers file under this one.
     sport_is_another_car: bool = False
+    # Engines that only one of the two cars has. With these, an ad that names neither the Sport nor
+    # one of the bigger car's trims or engines is unknown, because sellers often leave Sport out.
+    sport_engines: tuple[str, ...] = ()
+    bigger_engines: tuple[str, ...] = ()
 
 
 # By the site's make and model ids.
@@ -243,6 +248,20 @@ MODELS = {
     ),
 }
 
+# Not one of the 10, so its ads get no trim. These are only the trims that the Sport doesn't have.
+BRONCO = Model(
+    ("BRONCO",),
+    ("RAPTOR", "WILDTRAK", "SASQUATCH", "EVERGLADES", "BLACK DIAMOND"),
+    also={"WILDTRACK": "WILDTRAK", "WILD TRACK": "WILDTRAK", "WILD TRAK": "WILDTRAK"},
+    sport_is_another_car=True,
+    sport_engines=("1.5",),
+    bigger_engines=("2.3", "2.7"),
+)
+# Models whose Sport the site files under the same name.
+WITH_ANOTHER_SPORT = {ids: model for ids, model in MODELS.items() if model.sport_is_another_car} | {
+    (18, 966): BRONCO
+}
+
 
 def find_trim(make_id: int, model_id: int, title: str, description: str | None) -> str | None:
     """The one trim an ad names, or None."""
@@ -268,19 +287,41 @@ def find_trim(make_id: int, model_id: int, title: str, description: str | None) 
 
 
 def is_sport(model: Model, title: str, description: str | None) -> bool | None:
-    """Whether an ad for a model whose Sport is another car is for the Sport. None when the ad
-    names both cars and it isn't clear which one it sells."""
+    """Whether an ad for a model whose Sport is another car is for the Sport. None when it isn't
+    clear which one it sells."""
     words = _words(title)
+    named = _names_sport(model, words, _words(description or ""))
+    if named is None or not model.sport_engines:
+        return named
+    engines = _engines(words) | _engines(_words(description or ""))
+    sport = named or not engines.isdisjoint(model.sport_engines)
+    bigger = (
+        _read(model, words)[0]
+        or _long_trims(model, words)
+        or _read(model, _words(description or ""))[0]
+        or engines.intersection(model.bigger_engines)
+    )
+    return None if sport == bool(bigger) else sport
+
+
+def _names_sport(model: Model, words: list[str], description: list[str]) -> bool | None:
+    """Whether the ad names the Sport. None when it names both cars."""
     in_title, title_cars = _read(model, words)
     in_title |= _long_trims(model, words)
-    in_description, description_cars = _read(model, _words(description or ""))
+    in_description, description_cars = _read(model, description)
     if len(title_cars) > 1:
         return None
-    if "SPORT" in words:
+    if "SPORT" in words or any(f"{name}SPORT" in words for name in model.names):
         return None if in_description and False in description_cars else True
     if len(description_cars) > 1 or (in_title and True in description_cars):
         return None
     return True in description_cars
+
+
+def _engines(words: list[str]) -> set[str]:
+    """Sizes like 2.7L, 2.3 Litros, or 1.5 EcoBoost."""
+    after = {"L", "LITROS", "LITRO", "LITER", "LITERS", "LTS", "ECOBOOST", "TURBO"}
+    return {word for word, unit in pairwise(words) if unit in after}
 
 
 def _words(text: str) -> list[str]:

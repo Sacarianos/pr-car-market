@@ -236,6 +236,35 @@ def test_asking_for_the_outlander_sport_takes_every_trim_of_it(tmp_path: Path) -
     assert "Only Outlander Sport ads, every trim together." in found.notes()
 
 
+BRONCO = {"make_id": 18, "make": "Ford", "model_id": 966, "model": "Bronco"}
+
+
+def test_the_two_broncos_are_never_compared(tmp_path: Path) -> None:
+    big = same_car(8, title="Ford Bronco 2020", description="Motor 2.7L V6", **BRONCO)
+    small = [
+        ad | {"price": ad["price"] - 5_000, "mileage": ad["mileage"] + 100}
+        for ad in same_car(8, title="Ford Bronco Sport Big Bend 2020", **BRONCO)
+    ]
+    saved = ads(tmp_path, *big, *small)
+    car = {"make": "Ford", "model": "Bronco", "mileage": 50_002}
+    found = ask(saved, **car)
+    assert (found.together.ads, found.left_out) == (8, {"another car, the Bronco Sport": 8})
+    assert "may lean high" in found.notes()
+    found = ask(saved, **(car | {"mileage": 50_102, "trim": "sport"}))
+    assert (found.together.ads, found.left_out) == (8, {"another car, the bigger Bronco": 8})
+    assert "Only Bronco Sport ads, every trim together." in found.notes()
+    assert "may lean high" not in found.notes()
+
+
+def test_an_ad_that_only_says_bronco_is_left_out_of_both(tmp_path: Path) -> None:
+    """Many sellers of a Sport write only Bronco, so a plain name proves nothing."""
+    plain = same_car(3, title="Ford Bronco Big Bend 2020", **BRONCO)
+    saved = ads(tmp_path, *plain)
+    for trim in (None, "Sport"):
+        found = ask(saved, make="Ford", model="Bronco", trim=trim)
+        assert (found.together.ads, found.left_out) == (0, {"Bronco or Bronco Sport, not clear": 3})
+
+
 def test_sport_is_still_a_trim_of_other_models(tmp_path: Path) -> None:
     rav4 = {"model_id": 709, "model": "RAV4"}
     sport = same_car(8, title="Toyota RAV4 Sport 2020", **rav4)
