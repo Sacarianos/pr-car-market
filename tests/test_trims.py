@@ -293,6 +293,8 @@ def test_each_trim_has_its_own_count_and_price(tmp_path: Path) -> None:
         ("2022 Ford Bronco Sunroof", "Ford Bronco Sport 2022 Equipado", True),
         ("Ford Bronco 2023", "Motor 1.5L, 15,365 millas", True),
         ("Ford Bronco Sport 2022", "suspension HOSS 2.0", True),
+        ("Ford Bronco 2022", "Motor 2.0L Turbo", True),
+        ("Ford Bronco 2023", "Motor 3.0L V6", False),
         ("Ford Bronco Raptor 2023", None, False),
         ("Ford Bronco 4X4 Sasquatch 2026", None, False),
         ("Bronco wild track 2022", None, False),

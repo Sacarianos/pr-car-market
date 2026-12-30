@@ -254,8 +254,8 @@ BRONCO = Model(
     ("RAPTOR", "WILDTRAK", "SASQUATCH", "EVERGLADES", "BLACK DIAMOND"),
     also={"WILDTRACK": "WILDTRAK", "WILD TRACK": "WILDTRAK", "WILD TRAK": "WILDTRAK"},
     sport_is_another_car=True,
-    sport_engines=("1.5",),
-    bigger_engines=("2.3", "2.7"),
+    sport_engines=("1.5", "2.0"),
+    bigger_engines=("2.3", "2.7", "3.0"),
 )
 # Models whose Sport the site files under the same name.
 WITH_ANOTHER_SPORT = {ids: model for ids, model in MODELS.items() if model.sport_is_another_car} | {
