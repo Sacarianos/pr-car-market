@@ -14,7 +14,7 @@ car-market = "car_market.cli:main"
 
 [dependency-groups]
 dev = [
-    "altair<6",  # JupyterLab 4 cannot draw version 6 charts.
+    "altair<7",  # JupyterLab 4 cannot draw version 6 charts.
     "jupyterlab",
     "pandas",
     "pip-audit",
