@@ -27,7 +27,8 @@ Worked out on December 31, 2026, from ads saved between December 24 and 30. Ever
 - **17,868 ads saved, 17,275 counted.** The rest are repeats, or not cars.
 - **Dealers cost more mostly because their cars are newer.** The middle used car asks $28,995 at a
   dealer and $12,000 from a private seller. But the middle dealer car is a 2023, and the middle
-  private one is a 2016. For the same model and year, dealers ask only about 2% more.
+  private one is a 2016. For the same model and year, with at least 5 ads on each side, dealers ask
+  only about 2% more.
 - **One used car ad in five doesn't give its miles.** They are blank or zero in 3,021 of 15,038.
 - **The Toyota Corolla is everywhere.** It has 739 ads, more than any other model.
 
@@ -127,6 +128,7 @@ Windows notification says why it stopped.
 | The site refuses a page, or gives any answer it doesn't expect | At once |
 | Pages time out, or the site says it's busy or has an error | After 5 in a row, waiting longer each time |
 | Search results can't be read | After 5 in a row |
+| New ad numbers show no ad, which is also how a day's new ads normally end | After 100 in a row. It reports a possible block if over 10 of those pages look odd |
 | Rechecked pages show neither an ad nor "no longer available" | After 10 in a row |
 | Most prices of a make look different, and opening 5 of those ads doesn't confirm it | At once |
 | Searches for different years show the same ads | At once |
@@ -266,8 +268,10 @@ middle price of similar cars.
 
 - **Slow.** One page at a time, with 2 seconds between pages.
 - **Light.** It loads the page and nothing else. No photos, no scripts.
-- **In the open.** It uses a normal browser window that you can see, with no disguise.
-- **It takes no for an answer.** When the site refuses, it stops. It doesn't look for a way around.
+- **In the open.** The site turns away hidden browsers and command line tools, so this opens a normal
+  window that you can see. It doesn't pretend to be anything else.
+- **It stops when told no.** One refused page ends the run, and it doesn't try again until the next 7
+  PM.
 - **Not for business.** The site's automatic reply, in December 2026, allowed collecting the data
   for non-commercial use only.
 
@@ -332,8 +336,8 @@ Without `--live`, nothing touches the ads site or Auto.dev.
 
 ## How it is tested
 
-`make check` runs everything, and GitHub runs the same command on every change: 725 tests, strict
-types, code style, a search for leaked passwords, and a check for known security problems in the
+`make check` runs everything, and GitHub runs the same command on every change: over 700 tests,
+strict types, code style, a search for leaked passwords, and a check for known security problems in the
 packages it uses.
 
 The tests never leave the computer. The ones that need a browser open a small local site that times
