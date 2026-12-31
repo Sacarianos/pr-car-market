@@ -30,9 +30,10 @@ If the daily run stops at the same ad every day, pass that ad with `--start` and
 `car-market update` runs both, one after the other. If the daily run has a problem, it leaves the
 site alone and skips the recheck. Only one run can go at a time, and a second one says so and stops.
 
-`make schedule` adds a Windows task that runs the update by itself, about twice a week: at 1 AM, 3
-days after the last one, while the laptop is plugged in and you are signed in. A browser window
-opens while it works, so don't close it. The log is `data/update.log`.
+`make schedule` adds a Windows task that runs the update by itself, about twice a week: at 7 PM, 3
+days after the last one. If the laptop was off then, it runs when you sign in again, and on battery
+it waits until you plug it in. A browser window opens while it works, so don't close it. A
+notification says when it is done or why it stopped, and the log is `data/update.log`.
 
 ## Look at the data
 

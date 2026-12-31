@@ -1,12 +1,12 @@
 """The automatic update: a daily run, then a recheck. Nothing touches the site."""
 
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
 from car_market import cli, daily
-from car_market.crawl import one_at_a_time
+from car_market.crawl import SECONDS_BETWEEN_REQUESTS, one_at_a_time
 from car_market.daily import DailyResult
 from car_market.recheck import RecheckResult
 
@@ -19,6 +19,7 @@ class Runs:
         self.popups: list[tuple[str, str]] = []
         self.daily_problem: str | None = None
         self.recheck_problem: str | None = None
+        self.recheck_finished = True
         self.load_fails = False
 
 
@@ -28,11 +29,17 @@ def runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Runs:
 
     def collect(*_: object, **__: object) -> DailyResult:
         fake.done.append("daily")
-        return DailyResult(12, 0, 0, fake.daily_problem)
+        return DailyResult(12, 2, 0, fake.daily_problem)
 
     def recheck(*_: object, **__: object) -> RecheckResult:
         fake.done.append("recheck")
-        return RecheckResult(other_price=3, missing=4, older=5, problem=fake.recheck_problem)
+        return RecheckResult(
+            other_price=3,
+            missing=4,
+            older=5,
+            problem=fake.recheck_problem,
+            finished=fake.recheck_finished,
+        )
 
     def load(_: Path) -> int:
         return int(fake.load_fails)
@@ -47,6 +54,7 @@ def runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Runs:
     monkeypatch.setattr(daily, "collect", collect)
     monkeypatch.setattr(daily, "newest_ad", newest)
     monkeypatch.setattr(daily, "notify", notify)
+    monkeypatch.setattr("time.sleep", lambda seconds: fake.done.append(f"wait {seconds}"))  # type: ignore[reportUnknownLambdaType]
     monkeypatch.setattr(cli, "recheck", recheck)
     monkeypatch.setattr(cli, "load_pages", load)
     Path("data").mkdir()
@@ -58,8 +66,11 @@ def run(*options: str) -> int:
     return cli.main(["update", "--live", *options])
 
 
-def today() -> date:
-    return datetime.now(UTC).astimezone().date()
+def today() -> str:
+    return str(datetime.now(UTC).astimezone().date())
+
+
+WHOLE = ["daily", f"wait {SECONDS_BETWEEN_REQUESTS}", "recheck"]
 
 
 def test_does_nothing_without_live(runs: Runs) -> None:
@@ -69,8 +80,8 @@ def test_does_nothing_without_live(runs: Runs) -> None:
 
 def test_runs_both_and_says_what_it_did(runs: Runs) -> None:
     assert run() == 0
-    assert runs.done == ["daily", "recheck"]
-    assert runs.popups == [("update", "done: 12 new ads, 12 older ones opened again or saved")]
+    assert runs.done == WHOLE
+    assert runs.popups == [("update", "done: 10 new ads, 12 older ones opened again or saved")]
     assert LAST.read_text() == f"{today()}\n"
 
 
@@ -84,6 +95,7 @@ def test_a_daily_run_with_a_problem_leaves_the_site_alone(runs: Runs) -> None:
 
 def test_a_recheck_that_stopped_early_is_tried_again_the_next_day(runs: Runs) -> None:
     runs.recheck_problem = "stopped early: 403"
+    runs.recheck_finished = False
     assert run() == 1
     assert runs.popups == [("recheck", "stopped early: 403")]
     assert not LAST.exists()
@@ -98,20 +110,64 @@ def test_a_recheck_that_ended_with_a_warning_is_not_repeated_every_night(runs: R
 def test_ads_that_do_not_load_do_not_skip_the_recheck(runs: Runs) -> None:
     runs.load_fails = True
     assert run() == 1
-    assert runs.done == ["daily", "recheck"]
+    assert runs.done == WHOLE
     assert LAST.exists()
 
 
-@pytest.mark.parametrize(("days_ago", "runs_now"), [(0, False), (2, False), (3, True), (9, True)])
-def test_if_due_waits_three_days(runs: Runs, days_ago: int, runs_now: bool) -> None:
-    LAST.write_text(f"{today() - timedelta(days=days_ago)}\n")
+@pytest.mark.parametrize(
+    ("now", "due"),
+    [
+        ("2026-12-30T23:00", False),
+        ("2027-01-02T09:00", False),  # The day it is due, but before 7 PM.
+        ("2027-01-02T19:00", True),
+        ("2027-01-03T09:00", True),  # It was off at 7 PM, so it runs when it is back on.
+        ("2027-01-09T12:00", True),
+    ],
+)
+def test_it_is_due_at_7_pm_three_days_later_and_stays_due(runs: Runs, now: str, due: bool) -> None:
+    LAST.write_text("2026-12-30\n")
+    assert cli.is_due(datetime.fromisoformat(now), print) is due
+
+
+def test_if_due_does_nothing_before_that(runs: Runs) -> None:
+    LAST.write_text(today())
     assert run("--if-due") == 0
-    assert bool(runs.done) is runs_now
+    assert runs.done == []
+    assert runs.popups == []
+
+
+def test_if_due_runs_after_that(runs: Runs) -> None:
+    LAST.write_text(str(datetime.now(UTC).date() - timedelta(days=9)))
+    assert run("--if-due") == 0
+    assert runs.done == WHOLE
+
+
+@pytest.mark.parametrize("missing", ["ads", "database"])
+def test_an_update_that_cannot_start_shows_a_popup(
+    runs: Runs, monkeypatch: pytest.MonkeyPatch, missing: str
+) -> None:
+    def no_ads(_: Path) -> None:
+        return None
+
+    if missing == "ads":
+        monkeypatch.setattr(daily, "newest_ad", no_ads)
+    else:
+        Path("data/market.db").unlink()
+    assert run() == 1
+    assert runs.popups == [("update", "did not finish. See data/update.log")]
+    assert not LAST.exists()
+
+
+def test_a_recheck_with_nothing_to_check_is_not_an_update(runs: Runs) -> None:
+    runs.recheck_problem = "no loaded ads to recheck"
+    runs.recheck_finished = False
+    assert run() == 1
+    assert not LAST.exists()
 
 
 def test_if_due_runs_when_it_never_ran(runs: Runs) -> None:
     assert run("--if-due") == 0
-    assert runs.done == ["daily", "recheck"]
+    assert runs.done == WHOLE
 
 
 def test_a_date_it_cannot_read_is_said_and_does_not_stop_updates(
@@ -119,7 +175,7 @@ def test_a_date_it_cannot_read_is_said_and_does_not_stop_updates(
 ) -> None:
     LAST.write_text("soon")
     assert run("--if-due") == 0
-    assert runs.done == ["daily", "recheck"]
+    assert runs.done == WHOLE
     assert "data/last_update.txt has no date in it: 'soon'" in capsys.readouterr().err
 
 
@@ -135,6 +191,7 @@ def test_never_two_runs_at_once(
         assert free
         assert cli.main([*command, "--live"]) == 1
     assert runs.done == []
+    assert len(runs.popups) == (command == ["update"])
     assert "another run is going" in capsys.readouterr().err
 
 

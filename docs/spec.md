@@ -120,9 +120,10 @@ The page has no posting date and no VIN. Trim, color, and engine appear only in 
    with no problem shows how many ads it found and opened.
 
 6. **Repeat.** `car-market update` runs `daily`, then `recheck`, and a Windows task starts it about
-   twice a week (`make schedule`). A daily run with a problem ends the update there, because the
-   site may be blocking. An update that stopped early is due again the next night. A lock lets only
-   one run open the site at a time.
+   twice a week (`make schedule`). It is due at 7 PM, 3 days after the last one, and stays due until
+   one finishes, so a laptop that was off catches up. A daily run with a problem ends the update
+   there, because the site may be blocking. Ads that don't load are not that kind of problem. A
+   lock lets only one run open the site at a time.
 
 **Crawl rules:** one request at a time, 2 seconds apart, in a visible browser window that keeps
 its own user agent. No photos or scripts. No disguise to get past a block. Stop at once on a 403.

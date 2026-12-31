@@ -75,6 +75,7 @@ class RecheckResult:
     older_left: int | None = None  # None when the run ended before counting them.
     failed: int = 0
     problem: str | None = None
+    finished: bool = False  # It got to its end, with or without a problem to tell.
 
 
 def recheck(
@@ -107,6 +108,7 @@ def recheck(
                 result.problem = f"stopped early: {visitor.stopped}"
             else:
                 result.problem = not_whole(result)
+                result.finished = True
     except Exception as error:  # A closed window or a full disk. What is saved still loads.
         log(traceback.format_exc())
         reason = (str(error).splitlines() or [""])[0]

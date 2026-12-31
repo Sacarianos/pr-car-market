@@ -44,6 +44,7 @@ class Visit:
 @contextmanager
 def one_at_a_time(lock: Path) -> Generator[bool]:
     """Whether no other run is going. Linux drops the lock when a run ends, even in a crash."""
+    lock.parent.mkdir(parents=True, exist_ok=True)
     with lock.open("w") as file:
         try:
             fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)

@@ -5,17 +5,16 @@ import csv
 import gzip
 import sqlite3
 import sys
-import tempfile
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, fields
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from car_market import __version__, daily, history
 from car_market.ad_page import Ad, AdPageError, parse_ad
 from car_market.clean import clean_ads, summary
-from car_market.crawl import crawl, one_at_a_time
+from car_market.crawl import SECONDS_BETWEEN_REQUESTS, crawl, one_at_a_time
 from car_market.recheck import RecheckResult, recheck
 from car_market.store import StoreError, find_pages, load_folder
 
@@ -24,8 +23,9 @@ PAGES = Path("data/pages")
 OLD_ADS = 2000  # The most older ads a recheck saves.
 LAST_UPDATE = Path("data/last_update.txt")
 DAYS_BETWEEN_UPDATES = 3  # About twice a week.
+UPDATE_HOUR = 19  # 7 PM. The Windows task in scripts/schedule.sh starts then too.
 # Outside the project folder, so runs from two copies of it can't overlap either.
-LOCK = Path(tempfile.gettempdir()) / "car-market.lock"
+LOCK = Path.home() / ".cache" / "car-market.lock"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -55,7 +55,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     update.add_argument(
         "--if-due",
         action="store_true",
-        help=f"do nothing until {DAYS_BETWEEN_UPDATES} days after the last one",
+        help=f"do nothing until 7 PM, {DAYS_BETWEEN_UPDATES} days after the last one",
     )
     args = parser.parse_args(argv)
     if args.command == "parse":
@@ -78,6 +78,8 @@ def run_live(args: argparse.Namespace) -> int:
     with one_at_a_time(LOCK) as free:
         if not free:
             print("nothing requested: another run is going", file=sys.stderr)
+            if args.command == "update":
+                _tell_update("did not start, because another run is going")
             return 1
         if args.command == "scrape":
             return scrape_live(args.folder, args.start, args.count)
@@ -160,34 +162,55 @@ def recheck_live(folder: Path, old_ads: int) -> tuple[int, RecheckResult | None]
 
 
 def update_live(folder: Path, only_if_due: bool) -> int:
-    """A daily run, then a recheck. One that didn't finish is due again the next day."""
+    """A daily run, then a recheck. One that didn't finish is still due."""
 
     def log(line: str) -> None:
         print(line, file=sys.stderr)
 
-    today = datetime.now(UTC).astimezone().date()
-    log(f"update, {today}")
-    if only_if_due and (last := last_update(log)):
-        days = (today - last).days
-        if days < DAYS_BETWEEN_UPDATES:
-            log(f"not due yet: the last update was on {last}")
-            return 0
+    now = datetime.now(UTC).astimezone()
+    log(f"update, {now:%Y-%m-%d %H:%M}")
+    if only_if_due and not is_due(now.replace(tzinfo=None), log):
+        return 0
     failed, found = daily_live(folder, None)
-    if found is None or found.problem:
+    if found is None:
+        _tell_update("did not finish. See data/update.log")
+        return 1
+    if found.problem:
         log("no recheck, because the daily run had a problem")
         return 1
+    time.sleep(SECONDS_BETWEEN_REQUESTS)  # Each half starts its own count of the delay.
     recheck_failed, again = recheck_live(folder, OLD_ADS)
-    if again is None or (again.problem or "").startswith("stopped early"):
+    if again is None:
+        _tell_update("did not finish. See data/update.log")
         return 1
-    LAST_UPDATE.write_text(f"{today}\n")
+    if not again.finished:
+        return 1
+    LAST_UPDATE.write_text(f"{now.date()}\n")
     if failed or recheck_failed:
         return 1
+    new = found.found - found.gaps_filled
     opened = again.other_price + again.missing + again.older
-    done = f"done: {found.found} new ads, {opened} older ones opened again or saved"
-    log(done)
-    if reason := daily.notify("update", done):
-        log(f"no Windows notification: {reason}")
+    _tell_update(f"done: {new} new ads, {opened} older ones opened again or saved")
     return 0
+
+
+def is_due(now: datetime, log: Callable[[str], None]) -> bool:
+    """From 7 PM, 3 days after the last update, and on until one finishes. So a laptop that was
+    off then runs it when it is back on."""
+    if (last := last_update(log)) is None:
+        return True
+    due = datetime(last.year, last.month, last.day, UPDATE_HOUR) + timedelta(
+        days=DAYS_BETWEEN_UPDATES
+    )
+    if now < due:
+        log(f"not due until {due:%Y-%m-%d %H:%M}")
+    return now >= due
+
+
+def _tell_update(text: str) -> None:
+    print(text, file=sys.stderr)
+    if reason := daily.notify("update", text):
+        print(f"no Windows notification: {reason}", file=sys.stderr)
 
 
 def last_update(log: Callable[[str], None]) -> date | None:
