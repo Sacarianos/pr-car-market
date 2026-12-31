@@ -65,7 +65,7 @@ these results.
 
 | # | Field | Example | Page |
 |---|---|---|---|
-| 22 | For each of the 6 regions: middle price, difference for the same car, its margin, and number of ads | Oeste: $21,000, 1% less, give or take 2%, 600 ads | Home |
+| 22 | For each of the 6 regions: middle price, difference for the same car, its margin, number of ads, and if that counts as more, less, or the same | Oeste: $21,000, 1% less, give or take 2%, 600 ads, the same | Home |
 | 23 | The same results, and those of the whole market and each model, for each month | March: 0.5% more, 9,000 ads | Ups and downs |
 
 ## F. Safety and gas, from the US government
