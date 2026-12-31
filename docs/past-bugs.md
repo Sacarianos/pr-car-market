@@ -85,3 +85,7 @@ These cost real time in an earlier data pipeline and apply here too.
   down. Save each try before its first request, and make the next one wait. PR #34.
 - Tests used a made-up result, so deleting the line that marks a recheck as finished broke none of
   them. Test the real code that sets a value, not only the code that reads it. PR #34.
+- The US comparison put coupe GLC and GLE ads and the three-row Grand Cherokee L against the plain
+  SUV, and some showed 90% more. Read the biggest gaps by hand, and leave out another body. PR #35.
+- A title said Carrera S and its description Carrera 4S, and the title was believed. When an ad
+  names two versions, the answer is unknown. PR #35.
