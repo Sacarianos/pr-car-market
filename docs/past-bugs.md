@@ -89,3 +89,7 @@ These cost real time in an earlier data pipeline and apply here too.
   SUV, and some showed 90% more. Read the biggest gaps by hand, and leave out another body. PR #35.
 - A title said Carrera S and its description Carrera 4S, and the title was believed. When an ad
   names two versions, the answer is unknown. PR #35.
+- "Híbrido" and "Diésel" were not read, so hybrids and diesels were priced as gas cars. Strip
+  accents before matching Spanish words, and test them with accents. PR #35.
+- A download that stopped, even on a refused key, became the newest month and replaced the whole
+  one before it. Mark what finished, and use only that. PR #35.

@@ -5,6 +5,7 @@ The first 10 models use the lists in `trims.py`. The others are only here, so th
 in `fair.py` doesn't change."""
 
 import re
+import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
 
@@ -209,13 +210,14 @@ US_TRIMS_OF: Mapping[str, Mapping[str, str]] = {
 }
 NOT_COMPARED = {"PRIME", "PRIME SE", "PRIME XSE"}  # Another US model, the plug-in RAV4.
 
-COUPE = r"\bCOUP[EÉ]\b"
+COUPE = r"\bCOUPE\b"
 THREE_ROWS = r"\bCHEROKEE L\b"
 TWO_DOORS = r"\b2 ?(?:PUERTAS|DOORS?|DR|PTAS)\b|\bDOS PUERTAS\b"
-HYBRID = r"\b(?:HYBRID|HIBRIDO|HIBRIDA|PHEV|HEV|4XE)\b"
-DIESEL = r"\b(?:DIESEL|ECODIESEL|TDI|CUMMINS)\b"
-FOUR_WHEEL = r"\b(?:4X4|4WD|AWD)\b"
-TWO_WHEEL = r"\b(?:4X2|2WD|FWD|RWD)\b"
+HYBRID = r"\b(?:HYBRID|HIBRID[OA]?|PHEV|HEV|4XE)\b"
+DIESEL = r"\b(?:(?:ECO|TURBO)?DIESEL|TDI|CUMMINS)\b"
+# BMW and Mercedes-Benz have their own words, and BMW often joins them to the version.
+FOUR_WHEEL = r"\b(?:4X4|4WD|AWD|4MATIC|XDRIVE\w*)\b"
+TWO_WHEEL = r"\b(?:4X2|2WD|FWD|RWD|SDRIVE\w*)\b"
 
 
 def model_name(make_id: int, model_id: int, make: str, model: str) -> str:
@@ -304,8 +306,10 @@ def local_car(ad: CleanAd) -> LocalCar | str:
 
 
 def _plain(text: str) -> str:
-    """Capitals, and dashes as spaces, except inside a number."""
-    return " ".join(re.sub(r"[-_/]+", " ", text.upper()).split())
+    """Capitals, no accents, and dashes and slashes as spaces."""
+    plain = unicodedata.normalize("NFKD", text.upper())
+    plain = "".join(letter for letter in plain if not unicodedata.combining(letter))
+    return " ".join(re.sub(r"[-_/]+", " ", plain).split())
 
 
 def _code(pattern: str, title: str, text: str) -> str | None:

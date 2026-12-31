@@ -1,5 +1,7 @@
+import contextlib
 import json
 import threading
+import time
 from collections.abc import Generator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -8,7 +10,7 @@ import pytest
 from test_clean import database
 from us_fakes import listing
 
-from car_market import cli
+from car_market import cli, us_download
 from car_market.us_download import Answer, web_get
 
 
@@ -104,3 +106,67 @@ def test_a_redirect_is_never_followed_with_the_key(redirecting: tuple[str, list[
 
     assert answer.status == 302
     assert asked == ["/listings"]
+
+
+def test_a_download_that_stopped_does_not_replace_the_last_whole_month(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, "web_get", api)
+    monkeypatch.setattr(cli, "read_key", lambda: "secret-key")
+    options = ["--db", str(corollas(tmp_path)), "--folder", str(tmp_path / "us")]
+    assert cli.main(["us-prices", "--live", *options]) == 0
+    (tmp_path / "us" / "2099-01").mkdir()
+
+    assert cli.main(["us-gap", *options]) == 0
+
+    shown = capsys.readouterr()
+    assert "Toyota Corolla" in shown.out
+    assert "2099-01 did not finish" in shown.err
+
+
+def test_a_refused_key_leaves_nothing_to_compare_with(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+
+    def refuse(url: str, headers: dict[str, str]) -> Answer:
+        return Answer(401, {}, b"")
+
+    monkeypatch.setattr(cli, "web_get", refuse)
+    monkeypatch.setattr(cli, "read_key", lambda: "secret-key")
+    options = ["--db", str(corollas(tmp_path)), "--folder", str(tmp_path / "us")]
+
+    assert cli.main(["us-prices", "--live", *options]) == 1
+    assert cli.main(["us-gap", *options]) == 1
+
+    assert "did not finish" in capsys.readouterr().err
+
+
+class Trickles(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        self.send_response(200)
+        self.send_header("Content-Length", "1000")
+        self.end_headers()
+        with contextlib.suppress(OSError):
+            for _ in range(100):
+                self.wfile.write(b"x")
+                self.wfile.flush()
+                time.sleep(0.05)
+
+    def log_message(self, format: str, *args: object) -> None:
+        pass
+
+
+@pytest.mark.enable_socket
+@pytest.mark.allow_hosts(["127.0.0.1"])
+def test_an_answer_that_trickles_in_is_given_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(us_download, "SECONDS_FOR_AN_ANSWER", 0.3)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Trickles)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    started = time.monotonic()
+
+    answer = web_get(f"http://127.0.0.1:{server.server_port}/listings", {})
+
+    assert answer.status == 0
+    assert time.monotonic() - started < 2
+    server.shutdown()
+    server.server_close()

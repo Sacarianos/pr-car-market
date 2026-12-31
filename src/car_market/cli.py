@@ -18,7 +18,15 @@ from car_market.clean import clean_ads, summary
 from car_market.crawl import SECONDS_BETWEEN_REQUESTS, crawl, one_at_a_time
 from car_market.recheck import RecheckResult, recheck
 from car_market.store import StoreError, find_pages, load_folder
-from car_market.us_download import MOST_CALLS, UsDownloadError, download, plan, read_key, web_get
+from car_market.us_download import (
+    FINISHED,
+    MOST_CALLS,
+    UsDownloadError,
+    download,
+    plan,
+    read_key,
+    web_get,
+)
 from car_market.us_gap import UsDataError, compare, read_saved, table
 
 DATABASE = Path("data/market.db")
@@ -359,17 +367,27 @@ def us_prices(db: Path, folder: Path, live: bool, most_calls: int) -> int:
 
 def us_gap(db: Path, folder: Path) -> int:
     """Compare with the newest month of US ads."""
-    months = sorted(path for path in folder.glob("20??-??") if path.is_dir())
+    every = sorted(path for path in folder.glob("20??-??") if path.is_dir())
+    months = [month for month in every if (month / FINISHED).exists()]
+    if every and every[-1] not in months:
+        print(
+            f"the download of {every[-1].name} did not finish: run us-prices --live again",
+            file=sys.stderr,
+        )
     if not db.exists() or not months:
         missing_one = f"database at {db}" if not db.exists() else f"US ads in {folder}"
         print(f"no {missing_one}", file=sys.stderr)
         return 1
     try:
-        found = compare(clean_ads(db), read_saved(months[-1]))
+        saved = read_saved(months[-1])
+        found = compare(clean_ads(db), saved.ads)
     except (StoreError, sqlite3.Error, UsDataError) as error:
         print(f"no comparison: {error}", file=sys.stderr)
         return 1
-    print(f"US ads saved in {months[-1].name}.\n{table(found)}")
+    print(
+        f"US ads saved in {months[-1].name}: {len(saved.ads):,} listings, {saved.skipped:,} more "
+        f"without a price or miles.\n{table(found)}"
+    )
     return 0
 
 

@@ -4,6 +4,7 @@ for again. The free plan has 1,000 calls a month."""
 import hashlib
 import json
 import re
+import time
 import urllib.error
 import urllib.request
 from collections import Counter
@@ -28,6 +29,8 @@ FEWEST_FOR_A_SECOND_PAGE = 25
 SMALL_MODEL = 30  # Under this many local ads, each counts: every version gets two pages.
 NEWEST_YEAR = 2027
 TRIES = 3
+SECONDS_FOR_AN_ANSWER = 40  # The whole of it, headers and body.
+FINISHED = "finished"  # The file a month gets when its download got to the end.
 
 
 class UsDownloadError(Exception):
@@ -175,6 +178,7 @@ def download(
         found[version] = found.get(version, 0) + len(listings)
     # A version with no car in any year is a wrong name. One with none in some years is not.
     empty = [" ".join(version) for version, listings in found.items() if not listings]
+    (folder / FINISHED).touch()
     return Downloaded(asked, saved_before, empty, calls_left)
 
 
@@ -227,10 +231,18 @@ class _NoRedirects(urllib.request.HTTPRedirectHandler):
 
 def web_get(url: str, headers: dict[str, str]) -> Answer:
     opener = urllib.request.build_opener(_NoRedirects)
+    deadline = time.monotonic() + SECONDS_FOR_AN_ANSWER
     try:
-        with opener.open(urllib.request.Request(url, headers=headers), timeout=40) as answer:
+        request = urllib.request.Request(url, headers=headers)
+        with opener.open(request, timeout=SECONDS_FOR_AN_ANSWER) as answer:
             found = {name.lower(): value for name, value in answer.headers.items()}
-            return Answer(answer.status, found, answer.read())
+            body = bytearray()
+            # The timeout above is for each read, so a body that trickles in never reaches it.
+            while chunk := answer.read1(65_536):
+                body += chunk
+                if time.monotonic() > deadline:
+                    return Answer(0, {}, b"")
+            return Answer(answer.status, found, bytes(body))
     except urllib.error.HTTPError as error:
         return Answer(error.code, {}, b"")
     except (urllib.error.URLError, HTTPException, TimeoutError, ConnectionError):

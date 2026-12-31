@@ -197,6 +197,7 @@ Every ad found is saved. These rules only decide what the analysis counts.
   `data/us/<month>/`, which Git ignores, and is never asked for twice. A month takes about 480 of
   the free plan's 1,000 calls. It stops when fewer than 50 are left, after 550 in one run, and on a
   refused key. A version with no ad in any year is reported as a wrong name, and the run fails.
+  `us-gap` uses the newest month whose download got to the end, and says when a newer one didn't.
 - **Versions:** read from each ad's title and description with hand-written lists. No version, or
   two, is unknown, and the ad is not used. BMW, Mercedes-Benz, Porsche, and Genesis versions are
   codes like 40i or Carrera S. Civic Si and Type R have their own rows, as do Bronco Sport,
@@ -206,7 +207,10 @@ Every ad found is saved. These rules only decide what the analysis counts.
   a model is one car.
 - **Same car:** US ads of the version up to a year older or newer, adjusted to the local car's year
   and miles the way `fair.py` does it. It takes 8 of them, and they must reach the car's year and
-  miles. Hybrids, diesels, and gas cars are never mixed. 4x4 or 4x2 is matched when the ad says it.
+  miles. Hybrids, diesels,
+  and gas cars are never mixed, with one exception: when a version has no gas car in the US, like
+  the X5 45e, an ad that doesn't say hybrid is compared with the hybrids. 4x4 or 4x2 is matched
+  when the ad says it, xDrive, sDrive and 4MATIC included.
 - **A model's gap** is the middle of each car's own gap, from 8 local ads up. No tax, no shipping.
   A model with no list of versions, or too few matched ads, is listed with the reason.
 

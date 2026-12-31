@@ -125,3 +125,65 @@ def test_the_litres_of_an_engine_are_not_the_three_row_l() -> None:
     ids = (26, 1091, "Jeep", "Grand Cherokee")
 
     assert car("Jeep Grand Cherokee Limited 3.6L", ids).version == "LIMITED"
+
+
+@pytest.mark.parametrize(
+    ("title", "power"),
+    [
+        ("Ford F-150 XLT Híbrido", "hybrid"),
+        ("Ford F-150 XLT HÍBRIDA", "hybrid"),
+        ("Ford F-150 XLT hibrid", "hybrid"),
+        ("Ford F-150 XLT Diésel", "diesel"),
+        ("Ford F-150 XLT TurboDiesel", "diesel"),
+    ],
+)
+def test_accents_and_joined_words_name_the_fuel(title: str, power: str) -> None:
+    assert car(title, F150).power == power
+
+
+@pytest.mark.parametrize(
+    ("ids", "title", "four_wheel"),
+    [
+        (X5, "BMW X5 xDrive40i", True),
+        (X5, "BMW X5 40i xDrive", True),
+        (X5, "BMW X5 sDrive40i", False),
+        (GLC, "Mercedes-Benz GLC 300 4MATIC", True),
+    ],
+)
+def test_the_makers_own_words_name_the_drive(
+    ids: tuple[int, int, str, str], title: str, four_wheel: bool
+) -> None:
+    assert car(title, ids).four_wheel is four_wheel
+
+
+@pytest.mark.parametrize(
+    ("ids", "title", "name", "version"),
+    [
+        ((18, 1473, "Ford", "Raptor"), "Ford Raptor", "Ford F-150", "RAPTOR"),
+        ((18, 1473, "Ford", "Raptor"), "Ford F-150 Raptor R", "Ford F-150", "RAPTOR R"),
+        ((49, 1964, "Toyota", "Rav4 Hybrid"), "Toyota RAV4 XSE", "Toyota RAV4 Hybrid", "XSE"),
+    ],
+)
+def test_the_sites_own_model_names(
+    ids: tuple[int, int, str, str], title: str, name: str, version: str
+) -> None:
+    found = car(title, ids)
+
+    assert (found.name, found.version) == (name, version)
+
+
+@pytest.mark.parametrize(
+    ("ids", "title", "reason"),
+    [
+        ((49, 717, "Toyota", "Corolla"), "Toyota Corolla SE Hatchback", "hatchback"),
+        (OUTLANDER, "Mitsubishi Outlander y Outlander Sport", None),
+        ((49, 709, "Toyota", "Rav4"), "Toyota RAV4 Prime SE", "version not compared"),
+        ((18, 1473, "Ford", "Raptor"), "Ford Ranger Raptor", "version not stated"),
+    ],
+)
+def test_other_cars_are_left_out(
+    ids: tuple[int, int, str, str], title: str, reason: str | None
+) -> None:
+    expected = reason or "Outlander or Outlander Sport, not clear"
+
+    assert local_car(local(title=title, car=ids)) == expected

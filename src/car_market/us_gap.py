@@ -44,6 +44,12 @@ class UsAd:
 
 
 @dataclass(frozen=True)
+class Saved:
+    ads: list[UsAd]
+    skipped: int  # Listings without a price or miles to compare.
+
+
+@dataclass(frozen=True)
 class Gap:
     make: str
     model: str
@@ -122,8 +128,7 @@ def match(ad: CleanAd, car: LocalCar, us: list[UsAd]) -> Pair | str:
     if powered or car.power != "gas":
         same = powered
     if car.four_wheel is not None:
-        driven = [other for other in same if other.four_wheel == car.four_wheel]
-        same = driven or same
+        same = [other for other in same if other.four_wheel == car.four_wheel]
     similar = [other for other in same if abs(other.year - ad.year) <= SIMILAR_YEARS]
     if len(similar) < FEWEST_US:
         return TOO_FEW_US
@@ -255,9 +260,10 @@ def _name(text: str) -> str:
     return re.sub(r"[^A-Z0-9.]", "", text.upper())
 
 
-def read_saved(folder: Path) -> list[UsAd]:
+def read_saved(folder: Path) -> Saved:
     """Every listing with a price and miles, from all saved answers, each car once."""
     found: dict[str, UsAd] = {}
+    skipped: set[str] = set()
     for file in sorted(folder.glob("*.json")):
         try:
             listings: Any = json.loads(file.read_bytes())["data"]
@@ -265,11 +271,11 @@ def read_saved(folder: Path) -> list[UsAd]:
                 vehicle: Any = listing["vehicle"]
                 retail: Any = listing.get("retailListing") or {}
                 price, miles = retail.get("price"), retail.get("miles")
-                if not isinstance(price, int) or price < LOWEST_US_PRICE:
-                    continue
-                if not isinstance(miles, int) or miles <= 0:
-                    continue
                 vin = str(listing["vin"])
+                priced = isinstance(price, int) and price >= LOWEST_US_PRICE
+                if not priced or not isinstance(miles, int) or miles <= 0:
+                    skipped.add(vin)
+                    continue
                 series = str(vehicle.get("series") or "")
                 doors = re.search(r"\b([24])dr\b", series)
                 found[vin] = UsAd(
@@ -286,7 +292,9 @@ def read_saved(folder: Path) -> list[UsAd]:
                 )
         except (ValueError, KeyError, TypeError, AttributeError) as error:
             raise UsDataError(f"{file.name} can't be read: {error!r}") from error
-    return list(found.values())
+    if skipped and not found:
+        raise UsDataError(f"no listing in {folder} has a price and miles: did Auto.dev change?")
+    return Saved(list(found.values()), len(skipped - found.keys()))
 
 
 def _power(series: str) -> str:
