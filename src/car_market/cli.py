@@ -6,20 +6,28 @@ import gzip
 import sqlite3
 import sys
 import time
-from collections.abc import Sequence
+import traceback
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, fields
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from car_market import __version__, daily, history
 from car_market.ad_page import Ad, AdPageError, parse_ad
 from car_market.clean import clean_ads, summary
-from car_market.crawl import crawl
-from car_market.recheck import recheck
+from car_market.crawl import SECONDS_BETWEEN_REQUESTS, crawl, one_at_a_time
+from car_market.recheck import RecheckResult, recheck
 from car_market.store import StoreError, find_pages, load_folder
 
 DATABASE = Path("data/market.db")
 PAGES = Path("data/pages")
+OLD_ADS = 2000  # The most older ads a recheck saves.
+LAST_UPDATE = Path("data/last_update.txt")  # The day the last whole one started.
+LAST_TRY = Path("data/last_try.txt")  # When the last one started, whole or not.
+DAYS_BETWEEN_UPDATES = 3  # About twice a week.
+UPDATE_HOUR = 19  # 7 PM. The Windows task in scripts/schedule.sh starts then too.
+# Outside the project folder, so runs from two copies of it can't overlap either.
+LOCK = Path.home() / ".cache" / "car-market.lock"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -41,7 +49,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     every_day.add_argument("--start", type=int, help="first ad id, to pass one that always fails")
     again = commands.add_parser("recheck", help="look for new prices, removed ads, and older ads")
     again.add_argument("--live", action="store_true", help="really open the site")
-    again.add_argument("--old-ads", type=count_of_ads, default=2000, help="most older ads to save")
+    again.add_argument(
+        "--old-ads", type=count_of_ads, default=OLD_ADS, help="most older ads to save"
+    )
+    update = commands.add_parser("update", help="run daily, then recheck")
+    update.add_argument("--live", action="store_true", help="really open the site")
+    update.add_argument(
+        "--if-due",
+        action="store_true",
+        help=f"do nothing until 7 PM, {DAYS_BETWEEN_UPDATES} days after the last one",
+    )
     args = parser.parse_args(argv)
     if args.command == "parse":
         return parse_folder(args.folder)
@@ -49,17 +66,40 @@ def main(argv: Sequence[str] | None = None) -> int:
         return load_pages(args.folder)
     if args.command == "report":
         return report()
-    if args.command in {"scrape", "daily", "recheck"} and not args.live:
-        print("nothing requested: add --live to open the site", file=sys.stderr)
-        return 1
-    if args.command == "scrape":
-        return scrape_live(args.folder, args.start, args.count)
-    if args.command == "daily":
-        return daily_live(PAGES, args.start)
-    if args.command == "recheck":
-        return recheck_live(PAGES, args.old_ads)
+    if args.command in {"scrape", "daily", "recheck", "update"}:
+        return run_live(args)
     parser.print_help()
     return 0
+
+
+def run_live(args: argparse.Namespace) -> int:
+    """The commands that open the site, one at a time."""
+    if not args.live:
+        print("nothing requested: add --live to open the site", file=sys.stderr)
+        return 1
+    if args.command == "update" and args.if_due:
+        now = datetime.now().astimezone()
+        print(f"checking at {now:%Y-%m-%d %H:%M}", file=sys.stderr)
+        if not is_due(now.replace(tzinfo=None), lambda line: print(line, file=sys.stderr)):
+            return 0
+    with one_at_a_time(LOCK) as free:
+        if not free:
+            print("nothing requested: another run is going", file=sys.stderr)
+            if args.command == "update":
+                _tell_update("did not start, because another run is going")
+            return 1
+        if args.command == "scrape":
+            return scrape_live(args.folder, args.start, args.count)
+        if args.command == "daily":
+            return daily_live(PAGES, args.start)[0]
+        if args.command == "recheck":
+            return recheck_live(PAGES, args.old_ads)[0]
+        try:
+            return update_live(PAGES)
+        except Exception as error:  # Nobody watches this run, so its popup has to say so.
+            traceback.print_exc()
+            _tell_update(f"stopped: {type(error).__name__}: {error}")
+            return 1
 
 
 def count_of_ads(text: str) -> int:
@@ -85,7 +125,7 @@ def scrape_live(folder: Path, start: int, count: int) -> int:
     return 1 if result.stopped else 0
 
 
-def daily_live(folder: Path, start: int | None) -> int:
+def daily_live(folder: Path, start: int | None) -> tuple[int, daily.DailyResult | None]:
     from car_market.browser import open_browser  # Slow to import, and only needed here.
 
     def log(line: str) -> None:
@@ -94,16 +134,16 @@ def daily_live(folder: Path, start: int | None) -> int:
     newest = daily.newest_ad(folder)
     if newest is None:
         log(f"no saved ads in {folder}: run car-market scrape first")
-        return 1
+        return 1, None
     result = daily.collect(open_browser, folder, newest, start=start, sleep=time.sleep, log=log)
     log(
         f"{result.found} ads found, {result.gaps_filled} of them recent gaps. "
         f"{result.failed} failed requests"
     )
-    return _load_and_tell("daily run", folder, result.problem)
+    return _load_and_tell("daily run", folder, result.problem), result
 
 
-def recheck_live(folder: Path, old_ads: int) -> int:
+def recheck_live(folder: Path, old_ads: int) -> tuple[int, RecheckResult | None]:
     from car_market.browser import open_browser  # Slow to import, and only needed here.
 
     def log(line: str) -> None:
@@ -111,7 +151,7 @@ def recheck_live(folder: Path, old_ads: int) -> int:
 
     if not DATABASE.exists():
         log(f"no database at {DATABASE}: run car-market load first")
-        return 1
+        return 1, None
     now = datetime.now(UTC)
     try:
         result = recheck(
@@ -119,7 +159,7 @@ def recheck_live(folder: Path, old_ads: int) -> int:
         )
     except (StoreError, sqlite3.Error) as error:
         log(f"nothing rechecked: {DATABASE}: {error}")
-        return 1
+        return 1, None
     left = "older ads not counted" if result.older_left is None else f"{result.older_left} left"
     log(
         f"{len(result.listed)} ads listed on {result.pages} results pages. "
@@ -130,7 +170,73 @@ def recheck_live(folder: Path, old_ads: int) -> int:
         f"failed before wait for another run. {result.unproven} searches showed "
         "no ads, and we have none there to check that with"
     )
-    return _load_and_tell("recheck", folder, result.problem)
+    return _load_and_tell("recheck", folder, result.problem), result
+
+
+def update_live(folder: Path) -> int:
+    """A daily run, then a recheck. One that didn't finish is due again at the next 7 PM."""
+
+    def log(line: str) -> None:
+        print(line, file=sys.stderr)
+
+    now = datetime.now().astimezone().replace(tzinfo=None)
+    log(f"update, {now:%Y-%m-%d %H:%M}")
+    LAST_TRY.write_text(f"{now:%Y-%m-%dT%H:%M:%S}\n")
+    failed, found = daily_live(folder, None)
+    if found is None:
+        _tell_update("did not finish. See the terminal or data/update.log")
+        return 1
+    if found.problem:
+        log("no recheck, because the daily run had a problem")
+        return 1
+    time.sleep(SECONDS_BETWEEN_REQUESTS)  # Each half starts its own count of the delay.
+    recheck_failed, again = recheck_live(folder, OLD_ADS)
+    if again is None:
+        _tell_update("did not finish. See the terminal or data/update.log")
+        return 1
+    if not again.finished:
+        return 1
+    LAST_UPDATE.write_text(f"{now.date()}\n")
+    if failed or recheck_failed:
+        return 1
+    new = found.found - found.gaps_filled
+    opened = again.other_price + again.missing + again.older
+    _tell_update(f"done: {new} new ads, {opened} older ones opened again or saved")
+    return 0
+
+
+def is_due(now: datetime, log: Callable[[str], None]) -> bool:
+    """From 7 PM, 3 days after the last whole update, and on until there is one. So a laptop that
+    was off then catches up when it is back on. One that stopped waits for the next 7 PM, so
+    signing in again does not send a blocked run back to the site."""
+    hour = timedelta(hours=UPDATE_HOUR)
+    times: list[datetime] = []
+    if last := _saved_time(LAST_UPDATE, log):
+        times.append(last + timedelta(days=DAYS_BETWEEN_UPDATES) + hour)
+    if tried := _saved_time(LAST_TRY, log):
+        next_7_pm = datetime(tried.year, tried.month, tried.day) + hour
+        times.append(next_7_pm if tried < next_7_pm else next_7_pm + timedelta(days=1))
+    due = max(times, default=now)
+    if now < due:
+        log(f"not due until {due:%Y-%m-%d %H:%M}")
+    return now >= due
+
+
+def _tell_update(text: str) -> None:
+    print(text, file=sys.stderr)
+    if reason := daily.notify("update", text):
+        print(f"no Windows notification: {reason}", file=sys.stderr)
+
+
+def _saved_time(file: Path, log: Callable[[str], None]) -> datetime | None:
+    if not file.exists():
+        return None
+    text = file.read_text().strip()
+    try:
+        return datetime.fromisoformat(text)
+    except ValueError:
+        log(f"{file} has no date in it: {text!r}")
+        return None
 
 
 def _load_and_tell(run: str, folder: Path, problem: str | None) -> int:
@@ -141,7 +247,7 @@ def _load_and_tell(run: str, folder: Path, problem: str | None) -> int:
 
     problems = [problem] if problem else []
     if load_pages(folder):
-        problems.append("some saved ads did not load. See the terminal")
+        problems.append("some saved ads did not load. See the terminal or data/update.log")
     for problem in problems:
         log(problem)
         if reason := daily.notify(run, problem):

@@ -30,7 +30,7 @@ MOST_TO_OPEN = 3_000  # Ads in one run, of every kind. About 2.5 hours.
 MOST_RESULTS_PAGES = 3_000  # In one run. We expect about half of it.
 PRICES_TO_CONFIRM = 5  # Ads to open when most of a make's prices look different.
 FEWEST_PRICES_TO_JUDGE = 20  # With fewer ads in a make, half of them can really change price.
-DAYS_BEFORE_ASKING_AGAIN = 6  # Under a week, so a weekly run asks about every ad each time.
+DAYS_BEFORE_ASKING_AGAIN = 5  # So every second run asks again, with one every 3 days.
 
 
 @dataclass(frozen=True)
@@ -75,6 +75,7 @@ class RecheckResult:
     older_left: int | None = None  # None when the run ended before counting them.
     failed: int = 0
     problem: str | None = None
+    finished: bool = False  # It got to its end, with or without a problem to tell.
 
 
 def recheck(
@@ -107,6 +108,7 @@ def recheck(
                 result.problem = f"stopped early: {visitor.stopped}"
             else:
                 result.problem = not_whole(result)
+                result.finished = True
     except Exception as error:  # A closed window or a full disk. What is saved still loads.
         log(traceback.format_exc())
         reason = (str(error).splitlines() or [""])[0]
@@ -124,10 +126,14 @@ def not_whole(result: RecheckResult) -> str | None:
             f"{', '.join(full[:3])}{more} {verb} over the site's limit of {LIMIT:,} ads"
         )
     if result.unreadable:
-        problems.append(f"{result.unreadable} results pages could not be read. See the terminal")
+        problems.append(
+            f"{result.unreadable} results pages could not be read. "
+            "See the terminal or data/update.log"
+        )
     if result.newly_odd:
         problems.append(
-            f"{result.newly_odd} of our ads opened to a page we could not read. See the terminal"
+            f"{result.newly_odd} of our ads opened to a page we could not read. "
+            "See the terminal or data/update.log"
         )
     if result.not_opened:
         problems.append(

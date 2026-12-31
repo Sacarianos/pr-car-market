@@ -20,12 +20,20 @@ make check
 ## Collect ads
 
 `car-market daily` saves and loads the new ads since the last run. It does nothing without
-its live option. Don't start it while another `daily`, `scrape`, or `recheck` is running.
+its live option.
 
 `car-market recheck` looks for new prices and removed ads, and saves up to 2,000 older ads a run
-(`--old-ads`). It opens 3,000 ads at most. Run it about once a week, with the same care.
+(`--old-ads`). It opens 3,000 ads at most, and needs the live option too.
 
 If the daily run stops at the same ad every day, pass that ad with `--start` and the id after it.
+
+`car-market update` runs both, one after the other. If the daily run has a problem, it leaves the
+site alone and skips the recheck. Only one run can go at a time, and a second one says so and stops.
+
+`make schedule` adds a Windows task that runs the update by itself, about twice a week: at 7 PM, 3
+days after the last one. If the laptop was off then, it runs when you sign in again, and on battery
+it waits until you plug it in. A browser window opens while it works, so don't close it. A
+notification says when it is done or why it stopped, and the log is `data/update.log`.
 
 ## Look at the data
 

@@ -93,7 +93,7 @@ The page has no posting date and no VIN. Trim, color, and engine appear only in 
    show each ad's price, 30 ads a page (seen on a saved page, December 28, 2026). A make at the
    3,000 limit is split by year. It opens an ad only when its price is different, when it isn't
    listed, when it was gone and is listed again, or, up to 2,000 a run, when we never saved it. One
-   it opened in the last 6 days waits, except after its first save, so a quick sale is seen.
+   it opened in the last 5 days waits, except after its first save, so a quick sale is seen.
    Ads whose page could not be read before are tried again at
    the end, 5 a run.
    New copies go to `data/pages/rechecks/`, one folder a run, and results pages to
@@ -116,7 +116,15 @@ The page has no posting date and no VIN. Trim, color, and engine appear only in 
    A Windows notification says why a run stopped early, or when some saved ads did not load. For
    `daily`, it also says when the run found no new ads, or when it ended on pages without the site's
    "Anuncio no disponible", because a block or a new page design would look like that. For
-   `recheck`, it also says what the run could not read or left for another run.
+   `recheck`, it also says what the run could not read or left for another run. An `update`
+   with no problem shows how many ads it found and opened.
+
+6. **Repeat.** `car-market update` runs `daily`, then `recheck`, and a Windows task starts it about
+   twice a week (`make schedule`). It is due at 7 PM, 3 days after the last one, and stays due until
+   one finishes, so a laptop that was off catches up. One that stopped waits for the next 7 PM, and
+   never goes back sooner by itself. A daily run with a problem ends the update
+   there, because the site may be blocking. Ads that don't load are not that kind of problem. A
+   lock lets only one run open the site at a time.
 
 **Crawl rules:** one request at a time, 2 seconds apart, in a visible browser window that keeps
 its own user agent. No photos or scripts. No disguise to get past a block. Stop at once on a 403.
@@ -185,7 +193,7 @@ The work and its order are in the GitHub issues under #3. Each one lists what bl
 
 ## Done when
 
-- 7 daily runs in a row finish with nothing to fix. The human starts each one.
+- 7 runs in a row finish with nothing to fix.
 - 50 random ads, checked by hand, match the site.
 
 ## Open questions

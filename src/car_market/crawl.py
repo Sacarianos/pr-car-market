@@ -1,8 +1,10 @@
 """Walk ad ids one at a time and save each page. The crawl rules live here."""
 
+import fcntl
 import gzip
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -37,6 +39,19 @@ class Visit:
     problem: str | None  # Why the page isn't this ad, if so.
     removed: bool = False  # The site says the ad isn't available.
     price: int | None = None  # On the ad's own page.
+
+
+@contextmanager
+def one_at_a_time(lock: Path) -> Generator[bool]:
+    """Whether no other run is going. Linux drops the lock when a run ends, even in a crash."""
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with lock.open("w") as file:
+        try:
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+        else:
+            yield True
 
 
 class Visitor:
