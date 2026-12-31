@@ -11,6 +11,7 @@ from car_market.daily import DailyResult
 from car_market.recheck import RecheckResult
 
 LAST = Path("data/last_update.txt")
+TRIED = Path("data/last_try.txt")
 
 
 class Runs:
@@ -102,7 +103,7 @@ def test_a_recheck_that_stopped_early_is_tried_again_the_next_day(runs: Runs) ->
 
 
 def test_a_recheck_that_ended_with_a_warning_is_not_repeated_every_night(runs: Runs) -> None:
-    runs.recheck_problem = "2 results pages could not be read. See the terminal"
+    runs.recheck_problem = "2 results pages could not be read. See the terminal or data/update.log"
     assert run() == 1
     assert LAST.exists()
 
@@ -127,6 +128,47 @@ def test_ads_that_do_not_load_do_not_skip_the_recheck(runs: Runs) -> None:
 def test_it_is_due_at_7_pm_three_days_later_and_stays_due(runs: Runs, now: str, due: bool) -> None:
     LAST.write_text("2026-12-30\n")
     assert cli.is_due(datetime.fromisoformat(now), print) is due
+
+
+@pytest.mark.parametrize(
+    ("now", "due"),
+    [("2027-01-03T09:30", False), ("2027-01-03T18:59", False), ("2027-01-03T19:00", True)],
+)
+def test_one_that_did_not_finish_waits_for_the_next_7_pm(runs: Runs, now: str, due: bool) -> None:
+    LAST.write_text("2026-12-30\n")
+    TRIED.write_text("2027-01-03T09:00:00\n")
+    assert cli.is_due(datetime.fromisoformat(now), print) is due
+
+
+@pytest.mark.parametrize("half", ["daily", "recheck"])
+def test_a_blocked_update_does_not_go_back_when_it_is_started_again(runs: Runs, half: str) -> None:
+    if half == "daily":
+        runs.daily_problem = "stopped early: 403"
+    else:
+        runs.recheck_problem, runs.recheck_finished = "stopped early: 403", False
+    assert run("--if-due") == 1
+    asked = list(runs.done)
+    assert run("--if-due") == 0
+    assert runs.done == asked
+
+
+def test_not_being_due_is_quiet_even_when_another_run_is_going(runs: Runs) -> None:
+    LAST.write_text(today())
+    with one_at_a_time(cli.LOCK):
+        assert run("--if-due") == 0
+    assert runs.popups == []
+
+
+def test_a_crash_shows_a_popup(
+    runs: Runs, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def full_disk(_: Path) -> int:
+        raise OSError("no space left")
+
+    monkeypatch.setattr(cli, "load_pages", full_disk)
+    assert run() == 1
+    assert runs.popups == [("update", "stopped: OSError: no space left")]
+    assert "Traceback" in capsys.readouterr().err
 
 
 def test_if_due_does_nothing_before_that(runs: Runs) -> None:
@@ -154,7 +196,7 @@ def test_an_update_that_cannot_start_shows_a_popup(
     else:
         Path("data/market.db").unlink()
     assert run() == 1
-    assert runs.popups == [("update", "did not finish. See data/update.log")]
+    assert runs.popups == [("update", "did not finish. See the terminal or data/update.log")]
     assert not LAST.exists()
 
 

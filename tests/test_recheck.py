@@ -163,10 +163,10 @@ def test_a_missing_ad_is_gone_only_when_its_own_page_says_so(site: Site) -> None
     assert rows("SELECT ad_id, back_at FROM gone") == [(FIRST, None)]
 
 
-def test_a_missing_ad_is_opened_once_a_week(site: Site) -> None:
+def test_a_missing_ad_is_opened_again_after_5_days(site: Site) -> None:
     site.unlisted |= {FIRST, FIRST + 1}
-    have(FIRST, days_ago=7, folder="rechecks/a")
-    have(FIRST + 1, days_ago=5, folder="rechecks/a")
+    have(FIRST, days_ago=6, folder="rechecks/a")
+    have(FIRST + 1, days_ago=4, folder="rechecks/a")
     assert cli.main(["load"]) == 0
     assert run() == 0
     assert site.opened == [FIRST]
@@ -308,7 +308,7 @@ def test_one_make_that_cannot_be_read_does_not_stop_the_rest(
     assert run() == 1
     assert site.opened == [FIRST, FIRST + 1, FIRST + 2, FIRST + 3]
     assert "1 results pages could not be read" in capsys.readouterr().err
-    assert site.popups == ["1 results pages could not be read. See the terminal"]
+    assert site.popups == ["1 results pages could not be read. See the terminal or data/update.log"]
 
 
 def test_makes_with_every_ad_sold_do_not_stop_the_run(site: Site) -> None:
@@ -333,7 +333,10 @@ def test_ads_that_are_up_but_not_listed_do_not_stop_the_run(site: Site) -> None:
     site.ads[FIRST] = ("$7,500", 49, 2016)
     for _ in range(2):  # The second time, those ads were opened lately. Each is still a check.
         assert run() == 1
-        assert site.popups.pop() == "8 results pages could not be read. See the terminal"
+        assert (
+            site.popups.pop()
+            == "8 results pages could not be read. See the terminal or data/update.log"
+        )
     small = range(FIRST + 11, FIRST + 19)
     assert site.opened == [*small, FIRST, *small]
 
@@ -535,8 +538,8 @@ def test_a_removed_page_of_another_ad_does_not_prove_a_make_empty(site: Site) ->
     site.answers[f"AutoNumAnuncio={FIRST + 3}"] = Page(200, other)
     assert run() == 1
     assert site.popups == [
-        "1 results pages could not be read. See the terminal. "
-        "1 of our ads opened to a page we could not read. See the terminal"
+        "1 results pages could not be read. See the terminal or data/update.log. "
+        "1 of our ads opened to a page we could not read. See the terminal or data/update.log"
     ]
     assert rows("SELECT * FROM gone") == []
 
@@ -566,7 +569,7 @@ def test_a_parser_crash_on_one_results_page_does_not_stop_the_rest(
     assert run() == 1
     assert site.opened == [FIRST + 3]
     assert "Toyota 0-" in capsys.readouterr().err.split("the parser crashed: ValueError")[0]
-    assert site.popups == ["1 results pages could not be read. See the terminal"]
+    assert site.popups == ["1 results pages could not be read. See the terminal or data/update.log"]
 
 
 def test_our_ads_that_open_to_a_bad_page_are_named_once_and_do_not_block_the_rest(
@@ -580,7 +583,9 @@ def test_our_ads_that_open_to_a_bad_page_are_named_once_and_do_not_block_the_res
         site.answers[f"AutoNumAnuncio={ad_id}"] = BLOCKED
     assert cli.main(["load"]) == 0
     assert run() == 1
-    assert site.popups == ["9 of our ads opened to a page we could not read. See the terminal"]
+    assert site.popups == [
+        "9 of our ads opened to a page we could not read. See the terminal or data/update.log"
+    ]
     # Two more go bad: 11 in a row would stop the run if all of them were opened each time.
     for ad_id in (FIRST, FIRST + 1):
         site.unlisted.add(ad_id)
@@ -588,7 +593,9 @@ def test_our_ads_that_open_to_a_bad_page_are_named_once_and_do_not_block_the_res
     site.popups.clear()
     before = len(site.opened)
     assert run() == 1
-    assert site.popups == ["2 of our ads opened to a page we could not read. See the terminal"]
+    assert site.popups == [
+        "2 of our ads opened to a page we could not read. See the terminal or data/update.log"
+    ]
     assert site.opened[before : before + 2] == [FIRST, FIRST + 1]
     assert len(site.opened) == before + 2 + recheck.MOST_TO_TRY_AGAIN
     capsys.readouterr()
@@ -688,3 +695,25 @@ def test_a_long_list_of_full_years_is_cut_short() -> None:
     problem = recheck.not_whole(result)
     assert problem is not None
     assert problem.startswith("Toyota 1990, Toyota 1991, Toyota 1992 and 27 more are over")
+
+
+@pytest.mark.parametrize(
+    ("ending", "finished"),
+    [("whole", True), ("warning", True), ("403", False), ("crash", False), ("no ads", False)],
+)
+def test_a_run_says_if_it_got_to_its_end(
+    site: Site, monkeypatch: pytest.MonkeyPatch, ending: str, finished: bool
+) -> None:
+    if ending == "warning":
+        site.answers[f"AutoNumAnuncio={FIRST}"] = Page(200, b"<html></html>")
+        site.ads[FIRST] = ("$5,900", 49, 2016)
+    elif ending == "403":
+        site.answers["Marca"] = Page(403, b"")
+    elif ending == "crash":
+        site.answers["Marca"] = RuntimeError("closed")
+    elif ending == "no ads":
+        with closing(sqlite3.connect("data/market.db")) as connection, connection:
+            connection.execute("DELETE FROM ads")
+    _, result = cli.recheck_live(PAGES, 0)
+    assert result is not None
+    assert (result.finished, result.problem is None) == (finished, ending == "whole")

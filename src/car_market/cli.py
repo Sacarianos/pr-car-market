@@ -6,9 +6,10 @@ import gzip
 import sqlite3
 import sys
 import time
+import traceback
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, fields
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from car_market import __version__, daily, history
@@ -21,7 +22,8 @@ from car_market.store import StoreError, find_pages, load_folder
 DATABASE = Path("data/market.db")
 PAGES = Path("data/pages")
 OLD_ADS = 2000  # The most older ads a recheck saves.
-LAST_UPDATE = Path("data/last_update.txt")
+LAST_UPDATE = Path("data/last_update.txt")  # The day the last whole one started.
+LAST_TRY = Path("data/last_try.txt")  # When the last one started, whole or not.
 DAYS_BETWEEN_UPDATES = 3  # About twice a week.
 UPDATE_HOUR = 19  # 7 PM. The Windows task in scripts/schedule.sh starts then too.
 # Outside the project folder, so runs from two copies of it can't overlap either.
@@ -75,6 +77,11 @@ def run_live(args: argparse.Namespace) -> int:
     if not args.live:
         print("nothing requested: add --live to open the site", file=sys.stderr)
         return 1
+    if args.command == "update" and args.if_due:
+        now = datetime.now().astimezone()
+        print(f"checking at {now:%Y-%m-%d %H:%M}", file=sys.stderr)
+        if not is_due(now.replace(tzinfo=None), lambda line: print(line, file=sys.stderr)):
+            return 0
     with one_at_a_time(LOCK) as free:
         if not free:
             print("nothing requested: another run is going", file=sys.stderr)
@@ -87,7 +94,12 @@ def run_live(args: argparse.Namespace) -> int:
             return daily_live(PAGES, args.start)[0]
         if args.command == "recheck":
             return recheck_live(PAGES, args.old_ads)[0]
-        return update_live(PAGES, args.if_due)
+        try:
+            return update_live(PAGES)
+        except Exception as error:  # Nobody watches this run, so its popup has to say so.
+            traceback.print_exc()
+            _tell_update(f"stopped: {type(error).__name__}: {error}")
+            return 1
 
 
 def count_of_ads(text: str) -> int:
@@ -161,19 +173,18 @@ def recheck_live(folder: Path, old_ads: int) -> tuple[int, RecheckResult | None]
     return _load_and_tell("recheck", folder, result.problem), result
 
 
-def update_live(folder: Path, only_if_due: bool) -> int:
-    """A daily run, then a recheck. One that didn't finish is still due."""
+def update_live(folder: Path) -> int:
+    """A daily run, then a recheck. One that didn't finish is due again at the next 7 PM."""
 
     def log(line: str) -> None:
         print(line, file=sys.stderr)
 
-    now = datetime.now(UTC).astimezone()
+    now = datetime.now().astimezone().replace(tzinfo=None)
     log(f"update, {now:%Y-%m-%d %H:%M}")
-    if only_if_due and not is_due(now.replace(tzinfo=None), log):
-        return 0
+    LAST_TRY.write_text(f"{now:%Y-%m-%dT%H:%M:%S}\n")
     failed, found = daily_live(folder, None)
     if found is None:
-        _tell_update("did not finish. See data/update.log")
+        _tell_update("did not finish. See the terminal or data/update.log")
         return 1
     if found.problem:
         log("no recheck, because the daily run had a problem")
@@ -181,7 +192,7 @@ def update_live(folder: Path, only_if_due: bool) -> int:
     time.sleep(SECONDS_BETWEEN_REQUESTS)  # Each half starts its own count of the delay.
     recheck_failed, again = recheck_live(folder, OLD_ADS)
     if again is None:
-        _tell_update("did not finish. See data/update.log")
+        _tell_update("did not finish. See the terminal or data/update.log")
         return 1
     if not again.finished:
         return 1
@@ -195,13 +206,17 @@ def update_live(folder: Path, only_if_due: bool) -> int:
 
 
 def is_due(now: datetime, log: Callable[[str], None]) -> bool:
-    """From 7 PM, 3 days after the last update, and on until one finishes. So a laptop that was
-    off then runs it when it is back on."""
-    if (last := last_update(log)) is None:
-        return True
-    due = datetime(last.year, last.month, last.day, UPDATE_HOUR) + timedelta(
-        days=DAYS_BETWEEN_UPDATES
-    )
+    """From 7 PM, 3 days after the last whole update, and on until there is one. So a laptop that
+    was off then catches up when it is back on. One that stopped waits for the next 7 PM, so
+    signing in again does not send a blocked run back to the site."""
+    hour = timedelta(hours=UPDATE_HOUR)
+    times: list[datetime] = []
+    if last := _saved_time(LAST_UPDATE, log):
+        times.append(last + timedelta(days=DAYS_BETWEEN_UPDATES) + hour)
+    if tried := _saved_time(LAST_TRY, log):
+        next_7_pm = datetime(tried.year, tried.month, tried.day) + hour
+        times.append(next_7_pm if tried < next_7_pm else next_7_pm + timedelta(days=1))
+    due = max(times, default=now)
     if now < due:
         log(f"not due until {due:%Y-%m-%d %H:%M}")
     return now >= due
@@ -213,14 +228,14 @@ def _tell_update(text: str) -> None:
         print(f"no Windows notification: {reason}", file=sys.stderr)
 
 
-def last_update(log: Callable[[str], None]) -> date | None:
-    if not LAST_UPDATE.exists():
+def _saved_time(file: Path, log: Callable[[str], None]) -> datetime | None:
+    if not file.exists():
         return None
-    text = LAST_UPDATE.read_text().strip()
+    text = file.read_text().strip()
     try:
-        return date.fromisoformat(text)
+        return datetime.fromisoformat(text)
     except ValueError:
-        log(f"{LAST_UPDATE} has no date in it: {text!r}. Updating now")
+        log(f"{file} has no date in it: {text!r}")
         return None
 
 
@@ -232,7 +247,7 @@ def _load_and_tell(run: str, folder: Path, problem: str | None) -> int:
 
     problems = [problem] if problem else []
     if load_pages(folder):
-        problems.append("some saved ads did not load. See the terminal")
+        problems.append("some saved ads did not load. See the terminal or data/update.log")
     for problem in problems:
         log(problem)
         if reason := daily.notify(run, problem):

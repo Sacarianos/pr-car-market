@@ -208,7 +208,7 @@ def test_a_failed_load_shows_a_popup(site: Site) -> None:
     site.ads = {NEWEST + 1}
     Path("data/market.db").write_text("not a database, and long enough to be read as one" * 20)
     assert run() == 1
-    assert site.popups == ["some saved ads did not load. See the terminal"]
+    assert site.popups == ["some saved ads did not load. See the terminal or data/update.log"]
 
 
 def test_needs_a_saved_ad_to_start_from(

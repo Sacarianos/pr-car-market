@@ -81,3 +81,7 @@ These cost real time in an earlier data pipeline and apply here too.
 - The site files the Bronco Sport under Bronco, so one fair price mixed two cars, one asking about
   half. Half of the ads don't say which one they sell. Before you group ads by the site's model
   name, look for two groups of prices in it. PR #33.
+- A blocked update would have started again at every sign-in, because only a whole one was written
+  down. Save each try before its first request, and make the next one wait. PR #34.
+- Tests used a made-up result, so deleting the line that marks a recheck as finished broke none of
+  them. Test the real code that sets a value, not only the code that reads it. PR #34.
