@@ -2,8 +2,8 @@
 
 ## Goal
 
-Collect every vehicle ad on clasificadosonline.com about twice a week, keep the history, then build
-a website that shows what the market looks like for a model and year. Phase 1 is the collector.
+Collect every vehicle ad on clasificadosonline.com once a day, keep the history, then build a
+website that shows what the market looks like for a model and year. Phase 1 is the collector.
 `notebooks/market.ipynb` looks at the data. The website gets its own spec after we see real data.
 
 The project is personal and non-commercial. The site goes public only later, with totals and
