@@ -6,8 +6,8 @@ Collect every vehicle ad on clasificadosonline.com once a day, keep the history,
 website that shows what the market looks like for a model and year. Phase 1 is the collector.
 `notebooks/market.ipynb` looks at the data. The website gets its own spec after we see real data.
 
-The project is personal and non-commercial. The site goes public only later, with totals and
-typical prices, never seller details or copied ads.
+The project is personal and non-commercial. The site shows totals and typical prices, never seller
+details or copied ads. `docs/public-data.md` lists every field that may go public.
 
 ## Before the first live run (human)
 
