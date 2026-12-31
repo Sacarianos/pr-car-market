@@ -1,5 +1,6 @@
-"""How much more or less used cars ask in Puerto Rico than in the US. Each local ad is compared with
-US dealer ads of the same model and version, moved to its year and mileage. No tax, no shipping."""
+"""How much more or less used cars ask in Puerto Rico than in the US. Each local dealer ad is
+compared with US dealer ads of the same model and version, moved to its year and mileage. No tax,
+no shipping. Private sellers ask less, and the US ads have none, so they are left out."""
 
 import json
 import re
@@ -18,7 +19,7 @@ from car_market.us_versions import NO_LIST, LocalCar, local_car, us_name
 FEWEST_LOCAL = 8  # Matched local ads for a score.
 FEWEST_US = FEWEST_SIMILAR_ADS  # US ads of the version, up to a year older or newer.
 OLDEST_YEAR = 2015
-POPULAR = 50  # Used ads. A model this popular with no list of versions is named as left out.
+POPULAR = 30  # Used dealer ads. A model this popular with no list of versions is named as left out.
 LOWEST_US_PRICE = 3_000  # Less is a down payment or a placeholder.
 
 TOO_FEW_US = f"fewer than {FEWEST_US} US ads like it"
@@ -59,7 +60,6 @@ class Gap:
     local_middle: int
     us_middle: int  # The middle of what the US asks for each of those cars.
     gap: float  # The middle of each car's own gap. 0.2 means 20% more here.
-    dealer_gap: float | None  # From the dealer ads here, when there are enough.
     # The gap if every ad that doesn't say its drive were 2WD, then 4WD. None when too few US ads
     # are one of the two.
     by_drive: tuple[float, float] | None
@@ -90,7 +90,11 @@ class Pair:
 
 
 def comparable(ads: Iterable[CleanAd]) -> list[CleanAd]:
-    return [ad for ad in ads if ad.price_counts and ad.mileage_counts and ad.condition == "Usado"]
+    return [
+        ad
+        for ad in ads
+        if ad.price_counts and ad.mileage_counts and ad.condition == "Usado" and is_dealer(ad)
+    ]
 
 
 def one_of_each(ads: Iterable[CleanAd]) -> list[CleanAd]:
@@ -207,7 +211,6 @@ def _by_drive(group: list[Pair], us: list[UsAd]) -> tuple[float, float] | None:
 
 
 def _row(group: list[Pair], by_drive: tuple[float, float] | None) -> Gap:
-    dealers = [pair for pair in group if is_dealer(pair.ad)]
     car = group[0].car
     return Gap(
         make=car.make,
@@ -218,7 +221,6 @@ def _row(group: list[Pair], by_drive: tuple[float, float] | None) -> Gap:
         local_middle=round(median(_price(pair) for pair in group)),
         us_middle=round(median(pair.us_price for pair in group)),
         gap=_gap_of(group),
-        dealer_gap=_gap_of(dealers) if len(dealers) >= FEWEST_LOCAL else None,
         by_drive=by_drive,
     )
 
@@ -230,23 +232,22 @@ def _price(pair: Pair) -> int:
 
 def table(report: Report) -> str:
     lines = [
-        "Used cars: asking price in Puerto Rico against US dealer asking prices for the same "
-        "version, year and miles.",
+        "Used cars at dealers: asking price in Puerto Rico against US dealer asking prices for "
+        "the same version, year and miles.",
         "No tax and no shipping. Nobody sees what a car sold for. +20% means 20% more here.",
         "2WD to 4WD: the gap if the ads that don't say their drive were all one, then the other.",
         "",
         f"{'model':28}{'here':>5}{'US':>5}{'middle here':>12}{'middle US':>11}{'gap':>6}"
-        f"{'dealers':>9}{'2WD to 4WD':>15}  versions (ads here)",
+        f"{'2WD to 4WD':>15}  versions (ads here)",
     ]
     for row in report.rows:
         versions = ", ".join(f"{name} {count}" for name, count in row.versions.items())
-        dealers = "-" if row.dealer_gap is None else f"{row.dealer_gap:+.0%}"
         drive = "-"
         if row.by_drive:
             drive = " to ".join(f"{gap:+.0%}" for gap in row.by_drive)
         lines.append(
             f"{row.make + ' ' + row.model:28}{row.local_ads:5}{row.us_ads:5}"
-            f"{row.local_middle:>12,}{row.us_middle:>11,}{row.gap:>+6.0%}{dealers:>9}"
+            f"{row.local_middle:>12,}{row.us_middle:>11,}{row.gap:>+6.0%}"
             f"{drive:>15}  {versions}"
         )
     lines += ["", f"Left out ({len(report.left_out)})"]

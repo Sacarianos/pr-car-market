@@ -19,6 +19,7 @@ def corollas(folder: Path) -> Path:
         "title": "Toyota Corolla LE",
         "year": 2023,
         "price": 24_000,
+        "dealer_id": 7,
         "make_id": 49,
         "model_id": 717,
     }

@@ -188,3 +188,14 @@ def test_a_stated_drive_is_never_swapped_for_the_other(tmp_path: Path) -> None:
     report = compare(ads, read_saved(save(tmp_path / "us", *us_corollas())).ads)
 
     assert report.left_out[0].why == {"fewer than 8 US ads like it": 8}
+
+
+def test_private_sellers_are_not_compared_with_us_dealers(tmp_path: Path) -> None:
+    ads = [local(ad_id=i, mileage=30_000 + i) for i in range(FEWEST_LOCAL)]
+    ads += [local(ad_id=50 + i, mileage=30_100 + i, price=15_000, dealer_id=0) for i in range(20)]
+
+    report = compare(ads, read_saved(save(tmp_path / "us", *us_corollas())).ads)
+
+    assert report.rows[0].local_ads == FEWEST_LOCAL
+    assert report.rows[0].gap == pytest.approx(0.20)
+    assert not compare(ads[1:], read_saved(tmp_path / "us").ads).rows
