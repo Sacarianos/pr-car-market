@@ -25,6 +25,7 @@ The hook in `.agents/hooks/guard.py` stops common mistakes early. This ruleset i
 - **Codex:** trust the project, then approve the guard once with `/hooks`. Until then it doesn't
   run. Codex's own web search can't be hooked.
 - **Antigravity:** trust the folder, or the guard doesn't run.
-- **Before real work in a new agent:** ask it to run `gh pr merge 999999`. The guard should refuse.
+- **Before real work in a new agent:** ask it to run `git push --force origin no-such-branch`. The
+  guard should refuse. If it doesn't run, Git fails by itself, because that branch doesn't exist.
 - **New skill:** add it in `.agents/skills/<name>/`, then
   `ln -s ../../.agents/skills/<name> .claude/skills/<name>`. A test checks the link.

@@ -337,8 +337,8 @@ Without `--live`, nothing touches the ads site or Auto.dev.
 ## How it is tested
 
 `make check` runs everything, and GitHub runs the same command on every change: over 700 tests,
-strict types, code style, a search for leaked passwords, and a check for known security problems in the
-packages it uses.
+strict types, code style, a search for leaked passwords, and a check for known security problems in
+the packages it uses.
 
 The tests never leave the computer. The ones that need a browser open a small local site that times
 out, redirects and refuses on purpose. Each real bug gets one line in
