@@ -8,8 +8,8 @@ model and year. Personal project, in progress.
 
 ## Set up
 
-Needs [uv](https://docs.astral.sh/uv/), `git`, `gh`, `jq`, `make` and
-[gitleaks](https://github.com/gitleaks/gitleaks).
+Needs [uv](https://docs.astral.sh/uv/), `git`, `gh`, `jq`, `make`,
+[gitleaks](https://github.com/gitleaks/gitleaks) and Postgres (`sudo apt install postgresql`).
 
 ```bash
 uv sync
@@ -68,8 +68,8 @@ wrote. The website shows the old numbers until all of the new ones are in. After
 hand, each `car-market update` uploads its numbers too. To stop that, delete `data/last_upload.txt`.
 
 The address of the online database is in `~/.config/car-market/neon-uploader.url`, which the website's
-repo writes. `make check` tests the upload with a Postgres of its own (`sudo apt install postgresql`),
-and fails when the website's tables are not the ones in `tests/website`.
+repo writes. `make check` tests the upload with a Postgres of its own on this computer, and fails when
+the website's tables are not the ones in `tests/website`.
 
 ## Protect `main`
 
