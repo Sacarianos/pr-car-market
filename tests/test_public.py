@@ -160,6 +160,30 @@ def test_prices_stop_at_the_miles_the_ads_reach() -> None:
     assert (year["fewest_miles"], year["most_miles"]) == (30_000, 65_000)
 
 
+def test_the_usual_miles_are_those_of_that_year_and_not_of_its_neighbors() -> None:
+    """Similar ads are up to a year apart, and a year more is about 10,000 miles more."""
+    ads = [
+        *cars(9, year=2023, mileage=None),
+        *cars(9, start=20, year=2022, mileage=None),
+        *cars(3, start=40, year=2024, mileage=None),
+    ]
+    own = {2024: 12_400, 2023: 25_500, 2022: 41_700}
+    ads = [replace(ad, mileage=own[ad.year] + 100 * (ad.ad_id % 20)) for ad in ads]
+    found = {row["year"]: row["usual_miles"] for row in tables(ads)["model_years"]}
+    # 3 ads are too few to say what is usual, so 2024 also counts its similar ones.
+    assert found == {2024: 26_000, 2023: 26_000, 2022: 42_000}
+
+
+def test_the_usual_miles_stay_between_the_fewest_and_the_most() -> None:
+    """Most ads of a new model can have the same few miles. Rounding can't go under those."""
+    ads = [
+        *cars(6, mileage=14_400),
+        *cars(3, start=20, mileage=21_000),
+    ]
+    [year] = tables(ads)["model_years"]
+    assert (year["fewest_miles"], year["usual_miles"]) == (14_400, 14_400)
+
+
 def test_the_drops_are_what_miles_and_a_year_take_away() -> None:
     """Each year newer is worth 10% more, and each 10,000 miles 5% less."""
     ads = [
