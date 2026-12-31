@@ -213,6 +213,8 @@ def test_problems_say_what_to_do(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     for wrong in (
         "not an address",
         "postgresql://u:s3cret@ss/w@h/db",
+        "postgresql://u:p@s3cret.invalid?x@h/db",
+        "postgresql://u:p@s3cret.invalid#x@h/db",
         "postgresql://u:s℀cret@h/db",
     ):
         with pytest.raises(UploadError, match="doesn't look like one") as error:

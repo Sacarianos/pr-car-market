@@ -31,7 +31,7 @@ SMALL_MODEL = 30  # Under this many local ads, each counts: every version gets t
 NEWEST_YEAR = 2027
 TRIES = 3
 SECONDS_FOR_AN_ANSWER = 40  # The whole of it, headers and body.
-# The file a month gets when its download got to the end, with the day of its last answer.
+# The file a month gets when its download got to the end, with the day of its first answer.
 FINISHED = "finished"
 
 
@@ -138,6 +138,8 @@ def download(
     log: Callable[[str], None],
     most_calls: int = MOST_CALLS,
 ) -> Downloaded:
+    if not queries:
+        raise UsDownloadError("nothing to ask")
     folder.mkdir(parents=True, exist_ok=True)
     headers = {"Authorization": f"Bearer {key}", "Accept": "application/json"}
     asked = saved_before = 0
@@ -183,9 +185,10 @@ def download(
     if found and len(empty) == len(found):
         raise UsDownloadError("stopped: every answer was empty, so something is wrong")
     finished = folder / FINISHED
-    if asked or not finished.exists() or not finished.read_text().strip():
-        newest = max(file.stat().st_mtime for file in folder.glob("*.json"))
-        finished.write_text(f"{datetime.fromtimestamp(newest).date()}\n")
+    # A later run can ask for a few more, and the rest are still as old as they were.
+    if not finished.exists() or not finished.read_text().strip():
+        oldest = min(file.stat().st_mtime for file in folder.glob("*.json"))
+        finished.write_text(f"{datetime.fromtimestamp(oldest).date()}\n")
     return Downloaded(asked, saved_before, empty, calls_left)
 
 

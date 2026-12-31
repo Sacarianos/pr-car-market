@@ -85,7 +85,8 @@ def _sign_in(address: str) -> dict[str, str]:
     except ValueError:
         raise UploadError(NOT_AN_ADDRESS) from None  # Without the cause: it has the password.
     # An "@" after the host is from a password that wasn't written right.
-    if url.scheme not in {"postgres", "postgresql"} or not url.username or "@" in url.path:
+    rest = f"{url.path}{url.query}{url.fragment}"
+    if url.scheme not in {"postgres", "postgresql"} or not url.username or "@" in rest:
         raise UploadError(NOT_AN_ADDRESS)
     options = parse_qs(url.query)
     return {

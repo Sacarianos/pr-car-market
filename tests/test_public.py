@@ -187,6 +187,26 @@ def test_a_drop_the_ads_cannot_show_is_missing_and_never_zero() -> None:
     assert (newer["miles_drop"], newer["year_drop"]) == (None, None)
 
 
+@pytest.mark.parametrize("step", [0, 1])
+def test_a_drop_too_small_to_see_is_missing_too(step: int) -> None:
+    """Rounding can leave almost nothing instead of exactly nothing."""
+    ads = [
+        local(ad_id=n, year=2023 - n % 2, price=19_995 - step * n, mileage=30_000 + 5_000 * n)
+        for n in range(1, 14)
+    ]
+    newer = tables(ads)["model_years"][0]
+    assert (newer["miles_drop"], newer["year_drop"]) == (None, None)
+
+
+def test_a_model_that_lost_its_address_has_no_comparison_either() -> None:
+    ads = [
+        *cars(35, car=(48, 1, "Tesla", "Modelo Y")),
+        *cars(35, start=50, car=(48, 2, "Tesla", "Model Y")),
+    ]
+    (row,) = tables(ads)["versus_us"]
+    assert (row["slug"], row["no_gap_reason"]) == ("tesla-model-y", "versions_unknown")
+
+
 def test_a_price_at_one_number_of_miles_has_no_drop() -> None:
     ads = [local(ad_id=n, price=30_000 - 500 * n, mileage=45_000 + 900 * n) for n in range(1, 10)]
     found = tables(ads)
@@ -330,11 +350,12 @@ def test_a_table_outside_of_the_list_does_not_pass() -> None:
         check(replace(numbers, tables=numbers.tables | {"deals": []}))
 
 
-def test_two_equal_addresses_do_not_pass() -> None:
+@pytest.mark.parametrize("table", ["models", "versus_us"])
+def test_two_equal_addresses_do_not_pass(table: str) -> None:
     numbers = public_numbers(cars(9), us_cars(), US_ON)
-    twice = numbers.tables["models"] * 2
-    with pytest.raises(PublicDataError, match="two models have the address toyota-corolla"):
-        check(replace(numbers, tables=numbers.tables | {"models": twice}))
+    twice = numbers.tables[table] * 2
+    with pytest.raises(PublicDataError, match=f"{table} has the address toyota-corolla twice"):
+        check(replace(numbers, tables=numbers.tables | {table: twice}))
 
 
 def test_ads_come_with_their_town(tmp_path: Path) -> None:

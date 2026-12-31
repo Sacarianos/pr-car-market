@@ -303,13 +303,13 @@ def _drops(similar: list[CleanAd], year: int, prices: dict[int, PriceRange]) -> 
     row |= {"fewest_miles": min(every), "most_miles": max(every)}
     if len(prices) > 1 and FLAT_MILES not in flat:
         first, *_, last = (_middle(price) for price in prices.values())
-        row["miles_drop"] = first - last
+        row["miles_drop"] = first - last or None  # Under $100 rounds to nothing.
     if min(ad.year for ad in similar) < year and FLAT_YEAR not in flat:
         now, older = (
             _middle(_range(list(adjusted(similar, its_year, usual)[0].values())))
             for its_year in (year, year - 1)
         )
-        row["year_drop"] = now - older
+        row["year_drop"] = now - older or None
     return row
 
 
@@ -319,6 +319,8 @@ def _versus_us(
     slugs = {f"{model.make} {model.model}": model.slug for model in models}
     for model in models:  # A model left out keeps the site's own spelling.
         slugs.setdefault(local_name(model.ads[0]), model.slug)
+    kept = {ad.ad_id for model in models for ad in model.ads}
+    ads = [ad for ad in ads if ad.ad_id in kept]
     # The US has the Raptor as an F-150. Here each has its own page, and its own comparison.
     raptors = [ad for ad in ads if (ad.make_id, ad.model_id) == RAPTOR]
     others = [ad for ad in ads if (ad.make_id, ad.model_id) != RAPTOR]
@@ -421,10 +423,10 @@ def check(numbers: Numbers) -> None:
                 parts = cast(list[object], value) if isinstance(value, list) else [value]
                 for part in parts:
                     _check_value(table, column, part)
-    slugs = [row["slug"] for row in numbers.tables["models"]]
-    for one, other in pairwise(sorted(slugs)):
-        if one == other:
-            raise PublicDataError(f"two models have the address {one}")
+    for table in ("models", "versus_us"):
+        for one, other in pairwise(sorted(row["slug"] for row in numbers.tables[table])):
+            if one == other:
+                raise PublicDataError(f"{table} has the address {one} twice")
     reach = {
         (row["slug"], row["year"]): (row["fewest_miles"], row["most_miles"])
         for row in numbers.tables["model_years"]
