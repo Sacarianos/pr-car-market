@@ -85,3 +85,13 @@ These cost real time in an earlier data pipeline and apply here too.
   down. Save each try before its first request, and make the next one wait. PR #34.
 - Tests used a made-up result, so deleting the line that marks a recheck as finished broke none of
   them. Test the real code that sets a value, not only the code that reads it. PR #34.
+- The US comparison put coupe GLC and GLE ads and the three-row Grand Cherokee L against the plain
+  SUV, and some showed 90% more. Read the biggest gaps by hand, and leave out another body. PR #35.
+- A title said Carrera S and its description Carrera 4S, and the title was believed. When an ad
+  names two versions, the answer is unknown. PR #35.
+- "Híbrido" and "Diésel" were not read, so hybrids and diesels were priced as gas cars. Strip
+  accents before matching Spanish words, and test them with accents. PR #35.
+- A download that stopped, even on a refused key, became the newest month and replaced the whole
+  one before it. Mark what finished, and use only that. PR #35.
+- A new download loop stopped raising on a body cut short, so a dropped connection was never tried
+  again. When you replace a library call, test the failures it used to report. PR #35.

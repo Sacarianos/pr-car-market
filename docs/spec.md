@@ -187,6 +187,55 @@ Every ad found is saved. These rules only decide what the analysis counts.
 - Dealers ask more for the same model mostly because their cars are newer. Compare the same model
   and year, or show the middle year of each side.
 
+## Against the US
+
+`car-market us-gap` says how much more or less a used model asks here than in the United States.
+`us_versions.py`, `us_download.py`, and `us_gap.py` hold it. Plain code, no model calls.
+
+- **US ads:** Auto.dev listings, which are US dealer asking prices. `us-prices --live` asks for one
+  model, version, and range of up to 4 years at a time, 20 ads a page. Every answer is saved in
+  `data/us/<month>/`, which Git ignores, and is never asked for twice. A month takes about 480 of
+  the free plan's 1,000 calls. It stops when fewer than 50 are left, after 550 in one run, and on a
+  refused key. A version with no ad in any year is reported as a wrong name, and the run fails.
+  `us-gap` uses the newest month whose download got to the end, and says when a newer one didn't.
+- **Versions:** read from each ad's title and description with hand-written lists. No version, or
+  two, is unknown, and the ad is not used. BMW, Mercedes-Benz, Porsche, and Genesis versions are
+  codes like 40i or Carrera S. Civic Si and Type R have their own rows, as do Bronco Sport,
+  Outlander Sport, and RAV4 Hybrid.
+- **Not compared:** ads older than 2015, two-door Wranglers and Broncos, coupe GLC and GLE, the
+  three-row Grand Cherokee L, and Corolla hatchbacks. The same year, miles, and price in two ads of
+  a model is one car.
+- **Same car:** US ads of the version up to a year older or newer, adjusted to the local car's year
+  and miles the way `fair.py` does it. It takes 8 of them, and they must reach the car's year and
+  miles. Hybrids, diesels,
+  and gas cars are never mixed, with one exception: when a version has no gas car in the US, like
+  the X5 45e, an ad that doesn't say hybrid is compared with the hybrids. 4x4 or 4x2 is matched
+  when the ad says it, xDrive, sDrive and 4MATIC included.
+- **A model's gap** is the middle of each car's own gap, from 8 local ads up. No tax, no shipping.
+  A model with no list of versions, or too few matched ads, is listed with the reason.
+
+**Why not compare ads with no version against all US versions:** tested on December 30, 2026 with
+US ads searched without a version. Against that mix the gap moved by more than 5 points for 26 of
+35 models, and by more than 10 for 9.
+
+**Limits**
+- Only ads that state a version count. Against a mix of US versions, the ads that state none ask
+  about 3 points less in the middle model, so they may be cheaper versions or cheaper cars.
+- Most ads don't say 2WD or 4WD, and US ads of a model are often mostly one. `us-gap` shows the gap
+  both ways. For Tacoma, Santa Fe, Palisade, Rogue and F-150 it moves 5 to 16 points.
+- Engines, cab and bed size, packages, color, title history, and accidents are not matched. Sellers
+  here often write no more than the version.
+- 20 to 40 US ads stand for a model, version, and range of years, sorted by when Auto.dev last
+  updated them. Picking them again at random moves a model's gap about 2 points, and up to 5 where
+  there are few.
+- Local ads are from dealers and private sellers, US ads from dealers. `us-gap` also shows the gap
+  from the local dealer ads alone.
+
+**New cars are not compared.** Auto.dev has each style's base MSRP, without options or the
+destination fee. US cars of 2026 or later with under 1,000 miles asked from 3% under it to 10% over
+it for the middle half, and only 470 of 1,894 new ads here had a readable version with an MSRP for
+it. A gap would mix options with price.
+
 ## Issues
 
 The work and its order are in the GitHub issues under #3. Each one lists what blocks it.

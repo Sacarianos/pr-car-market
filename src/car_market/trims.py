@@ -266,8 +266,11 @@ WITH_ANOTHER_SPORT = {ids: model for ids, model in MODELS.items() if model.sport
 def find_trim(make_id: int, model_id: int, title: str, description: str | None) -> str | None:
     """The one trim an ad names, or None."""
     model = MODELS.get((make_id, model_id))
-    if model is None:
-        return None
+    return None if model is None else read_trim(model, title, description)
+
+
+def read_trim(model: Model, title: str, description: str | None) -> str | None:
+    """The one trim of this list that an ad names, or None."""
     parts = [_words(title), _words(description or "")]
     if any(_places(parts[0], car.split()) for car in model.other_cars):
         return None

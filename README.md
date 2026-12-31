@@ -45,6 +45,17 @@ make notebook            # tables and charts, in the browser
 `make notebook` saves the notebook without its results. If another editor saves them, `make check`
 fails, because this repo is public.
 
+## Compare with the US
+
+```bash
+uv run car-market us-prices --live   # this month's US ads from Auto.dev into data/us/
+uv run car-market us-gap             # how much more or less each model asks here
+```
+
+The download needs a free Auto.dev key in `~/.config/car-market/auto-dev.key`, and makes about 480
+of its 1,000 calls a month. Without `--live` it only says how many calls it would make. Answers are
+saved, so a second run asks for nothing it already has, and it stops before the last 50 calls.
+
 ## Protect `main`
 
 Do this once, after the first push. On GitHub: **Settings > Rules > Rulesets > New branch

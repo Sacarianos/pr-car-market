@@ -18,9 +18,20 @@ from car_market.clean import clean_ads, summary
 from car_market.crawl import SECONDS_BETWEEN_REQUESTS, crawl, one_at_a_time
 from car_market.recheck import RecheckResult, recheck
 from car_market.store import StoreError, find_pages, load_folder
+from car_market.us_download import (
+    FINISHED,
+    MOST_CALLS,
+    UsDownloadError,
+    download,
+    plan,
+    read_key,
+    web_get,
+)
+from car_market.us_gap import UsDataError, compare, read_saved, table
 
 DATABASE = Path("data/market.db")
 PAGES = Path("data/pages")
+US_PRICES = Path("data/us")
 OLD_ADS = 2000  # The most older ads a recheck saves.
 LAST_UPDATE = Path("data/last_update.txt")  # The day the last whole one started.
 LAST_TRY = Path("data/last_try.txt")  # When the last one started, whole or not.
@@ -59,6 +70,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help=f"do nothing until 7 PM, {DAYS_BETWEEN_UPDATES} days after the last one",
     )
+    prices = commands.add_parser("us-prices", help="save US used car ads from Auto.dev")
+    prices.add_argument("--live", action="store_true", help="really ask Auto.dev")
+    prices.add_argument("--most-calls", type=int, default=MOST_CALLS, help="most calls in one run")
+    gap = commands.add_parser("us-gap", help="compare asking prices here with the US")
+    for command in (prices, gap):
+        command.add_argument("--db", type=Path, default=DATABASE)
+        command.add_argument("--folder", type=Path, default=US_PRICES)
     args = parser.parse_args(argv)
     if args.command == "parse":
         return parse_folder(args.folder)
@@ -66,6 +84,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return load_pages(args.folder)
     if args.command == "report":
         return report()
+    if args.command == "us-prices":
+        return us_prices(args.db, args.folder, args.live, args.most_calls)
+    if args.command == "us-gap":
+        return us_gap(args.db, args.folder)
     if args.command in {"scrape", "daily", "recheck", "update"}:
         return run_live(args)
     parser.print_help()
@@ -306,6 +328,67 @@ def load_pages(folder: Path) -> int:
     )
     log(f"{result.gone} ads gone, {result.back} back")
     return 1 if result.failures else 0
+
+
+def us_prices(db: Path, folder: Path, live: bool, most_calls: int) -> int:
+    """Save this month's US ads. Without --live, only say how many calls it would take."""
+
+    def log(line: str) -> None:
+        print(line, file=sys.stderr)
+
+    if not db.exists():
+        log(f"no database at {db}: run car-market load first")
+        return 1
+    month = folder / f"{datetime.now():%Y-%m}"
+    try:
+        queries = plan(clean_ads(db))
+        new = sum(not (month / query.file_name()).exists() for query in queries)
+        if not live:
+            log(f"nothing requested: add --live to ask Auto.dev. At most {new} calls")
+            return 1
+        result = download(
+            queries,
+            month,
+            web_get,
+            key=read_key(),
+            sleep=time.sleep,
+            log=log,
+            most_calls=most_calls,
+        )
+    except (StoreError, sqlite3.Error, UsDownloadError, OSError) as error:
+        log(str(error))
+        return 1
+    left = "" if result.calls_left is None else f", {result.calls_left} calls left this month"
+    log(f"{result.asked} calls made, {result.saved_before} answers saved before{left}")
+    for query in result.empty:
+        log(f"no US ads at all for {query}: check the name in us_versions.py")
+    return 1 if result.empty else 0
+
+
+def us_gap(db: Path, folder: Path) -> int:
+    """Compare with the newest month of US ads."""
+    every = sorted(path for path in folder.glob("20??-??") if path.is_dir())
+    months = [month for month in every if (month / FINISHED).exists()]
+    if every and every[-1] not in months:
+        print(
+            f"the download of {every[-1].name} did not finish: run us-prices --live again",
+            file=sys.stderr,
+        )
+    if not db.exists() or not months:
+        missing_one = f"database at {db}" if not db.exists() else f"US ads in {folder}"
+        print(f"no {missing_one}", file=sys.stderr)
+        return 1
+    try:
+        saved = read_saved(months[-1])
+        found = compare(clean_ads(db), saved.ads)
+    except (StoreError, sqlite3.Error, UsDataError) as error:
+        print(f"no comparison: {error}", file=sys.stderr)
+        return 1
+    print(
+        f"US ads saved in {months[-1].name}: {len(saved.ads):,} listings, {saved.skipped:,} more "
+        f"without a price or miles.\n{table(found)}"
+    )
+    return 0
 
 
 def report() -> int:

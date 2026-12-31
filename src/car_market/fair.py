@@ -2,9 +2,10 @@
 for, so this is never what it is worth."""
 
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from math import exp, log
+from typing import Protocol
 
 from car_market.clean import HIGHEST_MILEAGE, CleanAd
 from car_market.market import PriceRange, is_dealer, price_range
@@ -18,6 +19,19 @@ FEWEST_SIMILAR_ADS = 8
 SIMILAR_YEARS = 1  # Two or three years covered more cars, and missed by more.
 
 NOT_USED = "not marked used"
+
+
+class Priced(Protocol):
+    """A used car with an asking price."""
+
+    @property
+    def ad_id(self) -> int: ...
+    @property
+    def year(self) -> int: ...
+    @property
+    def price(self) -> int | None: ...
+    @property
+    def mileage(self) -> int | None: ...
 
 
 class UnknownModelError(ValueError):
@@ -83,7 +97,7 @@ def fair_price(
         )
     elif asked_trim:
         of_trim = [ad for ad in similar if ad.trim == asked_trim]
-        gap = _gap(of_trim, year, mileage, asked_trim)
+        gap = too_little(of_trim, year, mileage, asked_trim)
         by_trim = gap is None
         if by_trim:
             similar = of_trim
@@ -92,10 +106,10 @@ def fair_price(
             remarks.append(f"{gap} So this is every trim together.")
 
     prices: dict[int, int] = {}
-    if gap := _gap(similar, year, mileage, "similar"):
+    if gap := too_little(similar, year, mileage, "similar"):
         remarks.append(f"No price. {gap}")
     else:
-        prices, unchanged = _adjusted(similar, year, mileage)
+        prices, unchanged = adjusted(similar, year, mileage)
         remarks += unchanged
 
     def side(among: list[CleanAd]) -> PriceRange:
@@ -117,7 +131,7 @@ def fair_price(
     )
 
 
-def _gap(ads: list[CleanAd], year: int, mileage: int, kind: str) -> str | None:
+def too_little(ads: Sequence[Priced], year: int, mileage: int, kind: str) -> str | None:
     """Why these ads can't price this car, or None. Past their years or miles the adjustment is a
     guess: it once put a Corvette at $42."""
     if len(ads) < FEWEST_SIMILAR_ADS:
@@ -188,7 +202,7 @@ def _other_car(ad: CleanAd, asked_trim: str | None) -> str | None:
     return f"another car, the {ad.model} Sport" if sport else f"another car, the bigger {ad.model}"
 
 
-def _adjusted(ads: list[CleanAd], year: int, mileage: int) -> tuple[dict[int, int], list[str]]:
+def adjusted(ads: Sequence[Priced], year: int, mileage: int) -> tuple[dict[int, int], list[str]]:
     """What each ad would ask with this year and mileage, and a remark for each of the two that
     changed nothing. Their effect comes from the same ads, as a share of the price: a line through
     the logarithm of the prices."""
