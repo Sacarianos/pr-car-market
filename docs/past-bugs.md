@@ -96,8 +96,8 @@ These cost real time in an earlier data pipeline and apply here too.
 - A new download loop stopped raising on a body cut short, so a dropped connection was never tried
   again. When you replace a library call, test the failures it used to report. PR #35.
 - The date of the US prices came from a file's time, which a copy or a second run changes. Write a
-  date down inside the file when it happens. PR #52.
+  date down inside the file when it happens. PR #53.
 - A price drop that the ads couldn't show went out as $0 a year, because the remark that said so was
-  ignored. Carry "can't tell" to the end as missing. PR #52.
+  ignored. Carry "can't tell" to the end as missing. PR #53.
 - One odd model name or year would have stopped every upload. Leave out the odd one, name it, and send
-  the rest. PR #52.
+  the rest. PR #53.
