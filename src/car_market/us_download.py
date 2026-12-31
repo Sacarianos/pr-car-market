@@ -4,7 +4,7 @@ for again. The free plan has 1,000 calls a month."""
 import hashlib
 import json
 import re
-import time
+import threading
 import urllib.error
 import urllib.request
 from collections import Counter
@@ -178,6 +178,8 @@ def download(
         found[version] = found.get(version, 0) + len(listings)
     # A version with no car in any year is a wrong name. One with none in some years is not.
     empty = [" ".join(version) for version, listings in found.items() if not listings]
+    if found and len(empty) == len(found):
+        raise UsDownloadError("stopped: every answer was empty, so something is wrong")
     (folder / FINISHED).touch()
     return Downloaded(asked, saved_before, empty, calls_left)
 
@@ -230,19 +232,22 @@ class _NoRedirects(urllib.request.HTTPRedirectHandler):
 
 
 def web_get(url: str, headers: dict[str, str]) -> Answer:
+    """One request, with one deadline for all of it. A socket timeout is for each read, so headers
+    or a body that trickle in never reach it."""
+    answers: list[Answer] = []
+    thread = threading.Thread(target=lambda: answers.append(_get(url, headers)), daemon=True)
+    thread.start()
+    thread.join(SECONDS_FOR_AN_ANSWER)
+    return answers[0] if answers else Answer(0, {}, b"")
+
+
+def _get(url: str, headers: dict[str, str]) -> Answer:
     opener = urllib.request.build_opener(_NoRedirects)
-    deadline = time.monotonic() + SECONDS_FOR_AN_ANSWER
     try:
         request = urllib.request.Request(url, headers=headers)
         with opener.open(request, timeout=SECONDS_FOR_AN_ANSWER) as answer:
             found = {name.lower(): value for name, value in answer.headers.items()}
-            body = bytearray()
-            # The timeout above is for each read, so a body that trickles in never reaches it.
-            while chunk := answer.read1(65_536):
-                body += chunk
-                if time.monotonic() > deadline:
-                    return Answer(0, {}, b"")
-            return Answer(answer.status, found, bytes(body))
+            return Answer(answer.status, found, answer.read())  # Raises on half a body.
     except urllib.error.HTTPError as error:
         return Answer(error.code, {}, b"")
     except (urllib.error.URLError, HTTPException, TimeoutError, ConnectionError):

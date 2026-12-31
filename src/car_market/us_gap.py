@@ -292,7 +292,7 @@ def read_saved(folder: Path) -> Saved:
                 )
         except (ValueError, KeyError, TypeError, AttributeError) as error:
             raise UsDataError(f"{file.name} can't be read: {error!r}") from error
-    if skipped and not found:
+    if not found:
         raise UsDataError(f"no listing in {folder} has a price and miles: did Auto.dev change?")
     return Saved(list(found.values()), len(skipped - found.keys()))
 

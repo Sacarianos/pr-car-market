@@ -170,3 +170,45 @@ def test_an_answer_that_trickles_in_is_given_up(monkeypatch: pytest.MonkeyPatch)
     assert time.monotonic() - started < 2
     server.shutdown()
     server.server_close()
+
+
+class CutsOff(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        self.send_response(200)
+        self.send_header("Content-Length", "1000")
+        self.end_headers()
+        self.wfile.write(b"half")
+
+    def log_message(self, format: str, *args: object) -> None:
+        pass
+
+
+class SlowHeaders(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        with contextlib.suppress(OSError):
+            for byte in b"HTTP/1.1 200 OK\r\nX-Slow: " + b"x" * 100:
+                self.wfile.write(bytes([byte]))
+                self.wfile.flush()
+                time.sleep(0.05)
+
+    def log_message(self, format: str, *args: object) -> None:
+        pass
+
+
+@pytest.mark.enable_socket
+@pytest.mark.allow_hosts(["127.0.0.1"])
+@pytest.mark.parametrize("handler", [CutsOff, SlowHeaders])
+def test_half_an_answer_or_slow_headers_are_no_answer(
+    handler: type[BaseHTTPRequestHandler], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(us_download, "SECONDS_FOR_AN_ANSWER", 0.5)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    started = time.monotonic()
+
+    answer = web_get(f"http://127.0.0.1:{server.server_port}/listings", {})
+
+    assert answer.status == 0  # Which is tried again.
+    assert time.monotonic() - started < 2
+    server.shutdown()
+    server.server_close()

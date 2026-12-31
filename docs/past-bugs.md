@@ -93,3 +93,5 @@ These cost real time in an earlier data pipeline and apply here too.
   accents before matching Spanish words, and test them with accents. PR #35.
 - A download that stopped, even on a refused key, became the newest month and replaced the whole
   one before it. Mark what finished, and use only that. PR #35.
+- A new download loop stopped raising on a body cut short, so a dropped connection was never tried
+  again. When you replace a library call, test the failures it used to report. PR #35.

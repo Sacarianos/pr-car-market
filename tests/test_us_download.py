@@ -141,10 +141,24 @@ def test_a_refused_key_stops_at_once_without_showing_it(tmp_path: Path) -> None:
 
 
 def test_an_empty_answer_is_an_error_even_when_it_was_saved(tmp_path: Path) -> None:
-    first = run(tmp_path, FakeApi(data=0), plan(ads(40)))
-    second = run(tmp_path, FakeApi(data=0), plan(ads(40)))
+    class NoXse(FakeApi):
+        def __call__(self, url: str, headers: dict[str, str]) -> Answer:
+            self.data = 0 if params(url)["vehicle.trim"] == "XSE" else 1
+            return super().__call__(url, headers)
 
-    assert first.empty == second.empty == ["Toyota Corolla LE"]
+    queries = plan([*ads(9), local(ad_id=50, title="Toyota Corolla XSE", mileage=40_000)])
+
+    first = run(tmp_path, NoXse(), queries)
+    second = run(tmp_path, NoXse(), queries)
+
+    assert first.empty == second.empty == ["Toyota Corolla XSE"]
+
+
+def test_a_month_with_no_car_at_all_is_not_finished(tmp_path: Path) -> None:
+    with pytest.raises(UsDownloadError, match="every answer was empty"):
+        run(tmp_path, FakeApi(data=0), plan(ads()))
+
+    assert not (tmp_path / "finished").exists()
 
 
 def test_a_model_with_few_ads_asks_for_every_version_twice() -> None:
