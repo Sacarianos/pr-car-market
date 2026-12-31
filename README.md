@@ -42,14 +42,14 @@ Many ads don't say if a truck or SUV has 4WD, and that moves some gaps. The F-15
 
 | Used model | Ads here | Asks here |
 |---|--:|--:|
-| Honda Civic Si | 12 | **27% more** |
-| Jeep Wrangler | 68 | **16% more** |
-| Ram 1500 | 125 | **15% more** |
-| Toyota Corolla | 152 | **13% more** |
-| Ford F-150 | 160 | **10% more** |
-| Toyota RAV4 | 151 | **6% more** |
-| Toyota Tacoma | 104 | **3% less** |
-| Ford Bronco Sport | 33 | **5% less** |
+| Honda Civic Si | 12 | **27%&nbsp;more** |
+| Jeep Wrangler | 68 | **16%&nbsp;more** |
+| Ram 1500 | 125 | **15%&nbsp;more** |
+| Toyota Corolla | 152 | **13%&nbsp;more** |
+| Ford F-150 | 160 | **10%&nbsp;more** |
+| Toyota RAV4 | 151 | **6%&nbsp;more** |
+| Toyota Tacoma | 104 | **3%&nbsp;less** |
+| Ford Bronco Sport | 33 | **5%&nbsp;less** |
 
 <a href="https://auto.dev"><picture><source srcset="https://auto.dev/badge/powered-by-dark.svg" media="(prefers-color-scheme: dark)"><img src="https://auto.dev/badge/powered-by-light.svg" alt="Powered by Auto.dev" height="20"></picture></a>
 
@@ -58,23 +58,26 @@ Many ads don't say if a truck or SUV has 4WD, and that moves some gaps. The F-15
 ### From an ad to a price
 
 ```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 260
+    padding: 10
+    nodeSpacing: 24
+    rankSpacing: 32
+    diagramPadding: 24
+---
 flowchart TD
   accTitle: From an ad to a price
   accDescr: Ads are saved, read into a database and cleaned. Then they give a fair price, and with US ads, a comparison. The website comes later.
-  site(["Car ads on<br>ClasificadosOnline"])
-  us(["US dealer ads<br>from Auto.dev"])
-  pages["Save each page"]
-  db[("Database with<br>price history")]
-  clean["Set aside repeats<br>and odd values"]
-  ussaved["Save each answer,<br>once a month"]
-  fair["Fair price"]
-  gap["Gap with the US"]
-  web(["Website,<br>being built"])
-  site --> pages --> db --> clean
-  clean --> fair
-  clean --> gap
-  us --> ussaved --> gap
-  fair -.-> web
+  site(["Car ads on<br>ClasificadosOnline"]) --> pages["Save each page"]
+  pages --> db[("Database with<br>price history")]
+  db --> clean["Set aside repeats<br>and odd values"]
+  clean --> fair["Fair price"]
+  clean --> gap["Gap with the US"]
+  us(["US dealer ads<br>from Auto.dev"]) --> ussaved["Save each answer,<br>once a month"]
+  ussaved --> gap
+  fair -.-> web(["Website,<br>being built"])
   gap -.-> web
   classDef good fill:#d3f0dc,stroke:#2d8a4e,color:#10351d
   class fair,gap good
@@ -89,29 +92,35 @@ reads the ads or guesses a price.
 A Windows task starts it at 7 PM, three days after the last one that finished.
 
 ```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 260
+    padding: 10
+    nodeSpacing: 24
+    rankSpacing: 32
+    diagramPadding: 24
+---
 flowchart TD
   accTitle: One automatic update
   accDescr: At 7 PM, three days after the last update, it looks for new ads. If that went well it rechecks the older ones. If anything looks like a block, it stops until the next 7 PM.
-  start(["7 PM, 3 days after<br>the last update"])
-  new["Look for new ads,<br>one page at a time"]
-  ok{{"Any<br>problem?"}}
-  search["Read the search results<br>of every make"]
-  open["Open ads with a new price,<br>ads no longer listed,<br>and older ones we missed"]
-  odd{{"Looks<br>blocked?"}}
-  done(["Finished.<br>Wait 3 days"])
-  stop(["Stop, and say why.<br>Wait for the next 7 PM"])
-  start --> new --> ok
-  ok -->|no| search --> open --> odd
-  odd -->|no| done
-  ok -->|yes| stop
+  start(["7 PM, 3 days after<br>the last update"]) --> new["Look for new ads,<br>one page at a time"]
+  new --> ok{{"Any problem?"}}
+  ok -->|no| search["Read the search results<br>of every make"]
+  ok -->|yes| stop(["Stop until<br>the next 7 PM"])
+  search --> open["Open ads with a new price,<br>ads no longer listed,<br>and older ones we missed"]
+  open --> odd{{"Looks blocked?"}}
   odd -->|yes| stop
+  odd -->|no| tell["Say how many<br>ads it found"]
+  tell --> done(["Finished.<br>Wait 3 days"])
   classDef good fill:#d3f0dc,stroke:#2d8a4e,color:#10351d
   classDef bad fill:#fbdcd8,stroke:#c0392b,color:#4a120b
   class done good
   class stop bad
 ```
 
-It can stop at any request, not only at the end of a step. What it saved until then is kept.
+It can stop at any request, not only at the end of a step. What it saved until then is kept, and a
+Windows notification says why it stopped.
 
 | It stops when | How soon |
 |---|---|
@@ -129,30 +138,34 @@ and gone doesn't mean sold.
 ### A fair price
 
 ```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 260
+    padding: 10
+    nodeSpacing: 24
+    rankSpacing: 32
+    diagramPadding: 24
+---
 flowchart TD
   accTitle: How a fair price is worked out
   accDescr: Take used ads of the same model up to a year apart. Use only the same trim when enough ads have it. With under 8 ads, or none that reach the year and miles, give no price. Otherwise adjust each price and show the middle.
-  car(["Your car:<br>model, year, miles, trim"])
-  ads["Used ads of that model,<br>up to 1 year older or newer"]
-  trim{{"Enough ads<br>of its trim?"}}
-  only["Use only<br>that trim"]
-  all["Use every trim,<br>and say so"]
-  enough{{"Enough<br>ads?"}}
-  adjust["Adjust each price to<br>your car's year and miles"]
-  price(["Middle price, and the range<br>of the middle half"])
-  none(["No price,<br>and why"])
-  car --> ads --> trim
-  trim -->|yes| only --> adjust
-  trim -->|no| all --> enough
-  enough -->|yes| adjust --> price
-  enough -->|no| none
+  car(["Your car: model,<br>year, miles, trim"]) --> ads["Used ads of that model,<br>up to 1 year older or newer"]
+  ads --> trim{{"Enough ads<br>of its trim?"}}
+  trim -->|yes| only["Use only<br>that trim"]
+  trim -->|no| enough{{"Enough ads<br>of every trim?"}}
+  enough -->|yes| adjust
+  enough -->|no| none(["No price,<br>and why"])
+  only --> adjust["Adjust each price to<br>your car's year and miles"]
+  adjust --> price(["Middle price, and the<br>range of the middle half"])
   classDef good fill:#d3f0dc,stroke:#2d8a4e,color:#10351d
   classDef bad fill:#fbdcd8,stroke:#c0392b,color:#4a120b
   class price good
   class none bad
 ```
 
-"Enough" means at least 8 ads, and that they reach your car's year and miles. How much a year or a
+"Enough" means at least 8 ads, and that they reach your car's year and miles. When it has to use
+every trim, it says so. How much a year or a
 mile is worth comes from those same ads. The answer shows dealers, private sellers, and both
 together.
 
@@ -186,24 +199,28 @@ middle price missed by about 10%.
 ### The comparison with the US
 
 ```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 260
+    padding: 10
+    nodeSpacing: 24
+    rankSpacing: 32
+    diagramPadding: 24
+---
 flowchart TD
   accTitle: How the comparison with the US works
   accDescr: Each used dealer ad here is matched with at least 8 US dealer ads of the same version. The US prices are adjusted to its year and miles. The model's gap is the middle of the gaps of its cars, from 8 cars up.
-  ad(["Used dealer ad here,<br>2015 or newer"])
-  version{{"Clear<br>version?"}}
-  us{{"8 US ads<br>like it?"}}
-  adjust["Adjust the US prices to<br>this car's year and miles"]
-  one["This car's gap: its price<br>against the US middle"]
-  many{{"8 cars of<br>the model?"}}
-  gap(["The model's gap:<br>the middle of its cars' gaps"])
-  out(["Left out,<br>with the reason"])
-  ad --> version
-  version -->|yes| us
-  us -->|yes| adjust --> one --> many
-  many -->|yes| gap
-  version -->|no| out
+  ad(["Used dealer ad<br>here, 2015 on"]) --> version{{"Clear version?"}}
+  version -->|yes| us{{"8 US ads like it?"}}
+  version -->|no| out(["Left out"])
+  us -->|yes| adjust["Adjust the US prices to<br>this car's year and miles"]
   us -->|no| out
+  adjust --> one["This car's gap: its price<br>against the US middle"]
+  one --> many{{"8 cars of the model?"}}
   many -->|no| out
+  many -->|yes| middle["Take the middle<br>of its cars' gaps"]
+  middle --> gap(["The model's gap"])
   classDef good fill:#d3f0dc,stroke:#2d8a4e,color:#10351d
   classDef bad fill:#fbdcd8,stroke:#c0392b,color:#4a120b
   class gap good
@@ -267,22 +284,23 @@ uvx pre-commit install
 make check
 ```
 
-The repo has no ads in it, so the reports need data you collect yourself. Put `uv run` before each
-`car-market` command.
+The repo has no ads in it, so the reports need data you collect yourself. Put `uv run car-market`
+before each of these, like `uv run car-market report`:
 
 | Command | What it does |
 |---|---|
-| `car-market scrape --start ID --live` | Saves the first ads, 20 from that ad number on, or as many as `--count` says |
-| `car-market daily --live` | Saves the new ads since the last run |
-| `car-market recheck --live` | Looks for new prices and removed ads |
-| `car-market update --live` | Runs both, one after the other |
-| `car-market load` | Puts the saved pages in `data/market.db` |
-| `car-market report` | Shows how many ads count, and why not all |
-| `make notebook` | Opens tables, charts, and the fair price of any car |
-| `car-market us-prices --live` | Saves this month's US ads from Auto.dev |
-| `car-market us-gap` | Compares asking prices here with the US |
+| `scrape --start ID --live` | Saves the first ads, 20 from that ad number on, or as many as `--count` says |
+| `daily --live` | Saves the new ads since the last run |
+| `recheck --live` | Looks for new prices and removed ads |
+| `update --live` | Runs both, one after the other |
+| `load` | Puts the saved pages in `data/market.db` |
+| `report` | Shows how many ads count, and why not all |
+| `us-prices --live` | Saves this month's US ads from Auto.dev |
+| `us-gap` | Compares asking prices here with the US |
 
 Without `--live`, nothing touches the ads site or Auto.dev.
+
+`make notebook` opens tables, charts, and the fair price of a car you choose, in the browser.
 
 <details>
 <summary><b>More about collecting ads</b></summary>
