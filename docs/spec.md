@@ -116,7 +116,8 @@ The page has no posting date and no VIN. Trim, color, and engine appear only in 
    A Windows notification says why a run stopped early, or when some saved ads did not load. For
    `daily`, it also says when the run found no new ads, or when it ended on pages without the site's
    "Anuncio no disponible", because a block or a new page design would look like that. For
-   `recheck`, it also says what the run could not read or left for another run.
+   `recheck`, it also says what the run could not read or left for another run. An `update`
+   with no problem shows how many ads it found and opened.
 
 6. **Repeat.** `car-market update` runs `daily`, then `recheck`, and a Windows task starts it about
    twice a week (`make schedule`). A daily run with a problem ends the update there, because the

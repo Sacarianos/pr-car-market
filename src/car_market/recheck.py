@@ -30,7 +30,7 @@ MOST_TO_OPEN = 3_000  # Ads in one run, of every kind. About 2.5 hours.
 MOST_RESULTS_PAGES = 3_000  # In one run. We expect about half of it.
 PRICES_TO_CONFIRM = 5  # Ads to open when most of a make's prices look different.
 FEWEST_PRICES_TO_JUDGE = 20  # With fewer ads in a make, half of them can really change price.
-DAYS_BEFORE_ASKING_AGAIN = 6  # Under a week, so a weekly run asks about every ad each time.
+DAYS_BEFORE_ASKING_AGAIN = 6  # So a run every 3 days skips the ads the last one opened.
 
 
 @dataclass(frozen=True)
