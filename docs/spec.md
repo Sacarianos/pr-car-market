@@ -211,6 +211,8 @@ Every ad found is saved. These rules only decide what the analysis counts.
   and gas cars are never mixed, with one exception: when a version has no gas car in the US, like
   the X5 45e, an ad that doesn't say hybrid is compared with the hybrids. 4x4 or 4x2 is matched
   when the ad says it, xDrive, sDrive and 4MATIC included.
+- **Dealers only,** on both sides. Auto.dev has no private sellers, and ours ask less. With them the
+  Accent looked 11% cheaper here. Without them it asks the same.
 - **A model's gap** is the middle of each car's own gap, from 8 local ads up. No tax, no shipping.
   A model with no list of versions, or too few matched ads, is listed with the reason.
 
@@ -228,8 +230,6 @@ US ads searched without a version. Against that mix the gap moved by more than 5
 - 20 to 40 US ads stand for a model, version, and range of years, sorted by when Auto.dev last
   updated them. Picking them again at random moves a model's gap about 2 points, and up to 5 where
   there are few.
-- Local ads are from dealers and private sellers, US ads from dealers. `us-gap` also shows the gap
-  from the local dealer ads alone.
 
 **New cars are not compared.** Auto.dev has each style's base MSRP, without options or the
 destination fee. US cars of 2026 or later with under 1,000 miles asked from 3% under it to 10% over
