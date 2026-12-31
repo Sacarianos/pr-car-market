@@ -155,7 +155,7 @@ flowchart TD
   trim -->|yes| only["Use only<br>that trim"]
   trim -->|no| enough{{"Enough ads<br>of every trim?"}}
   enough -->|yes| adjust
-  enough -->|no| none(["No price,<br>and why"])
+  enough -->|no| none(["No price"])
   only --> adjust["Adjust each price to<br>your car's year and miles"]
   adjust --> price(["Middle price, and the<br>range of the middle half"])
   classDef good fill:#d3f0dc,stroke:#2d8a4e,color:#10351d
@@ -164,8 +164,8 @@ flowchart TD
   class none bad
 ```
 
-"Enough" means at least 8 ads, and that they reach your car's year and miles. When it has to use
-every trim, it says so. How much a year or a
+"Enough" means at least 8 ads, and that they reach your car's year and miles. It says so
+when it had to use every trim, and why when there is no price. How much a year or a
 mile is worth comes from those same ads. The answer shows dealers, private sellers, and both
 together.
 
@@ -211,7 +211,7 @@ config:
 flowchart TD
   accTitle: How the comparison with the US works
   accDescr: Each used dealer ad here is matched with at least 8 US dealer ads of the same version. The US prices are adjusted to its year and miles. The model's gap is the middle of the gaps of its cars, from 8 cars up.
-  ad(["Used dealer ad<br>here, 2015 on"]) --> version{{"Clear version?"}}
+  ad(["Used car<br>at a dealer"]) --> version{{"Clear version?"}}
   version -->|yes| us{{"8 US ads like it?"}}
   version -->|no| out(["Left out"])
   us -->|yes| adjust["Adjust the US prices to<br>this car's year and miles"]
@@ -227,8 +227,8 @@ flowchart TD
   class out bad
 ```
 
-"Like it" means the same version, up to a year older or newer, with US ads that reach the car's
-miles. Hybrids, diesels and gas cars are kept apart, except when the US has that version only as a
+It takes local ads from 2015 on, and lists each model left out with the reason. "Like it" means the
+same version, up to a year older or newer, with US ads that reach the car's year and miles. Hybrids, diesels and gas cars are kept apart, except when the US has that version only as a
 hybrid. With a made-up car: it asks $20,000 here, similar US ads come to $16,000, so its gap is 25%
 more.
 
