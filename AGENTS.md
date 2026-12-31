@@ -33,7 +33,8 @@ CI runs `make check` and nothing else. Never add a CI step that `make check` doe
 - Finish the work without asking. Run the commands it needs, make the ordinary decisions, and say
   what you decided at the end. Ask only when a mistake can't be undone or the goal isn't clear.
 - Ship with the `ship-pr` skill. It merges when CI passes.
-- An agent can run `car-market` against the site. One run at a time: check that none is going.
+- An agent can run `car-market` against the site. Only one run can go
+  at a time, and a Windows task starts its own about twice a week.
 - `.agents/hooks/guard.py` blocks some commands. If it blocks you, follow its message. Don't look
   for a way around it.
 - Usage is tight. Start with the cheapest model that can do the job, step up once, then stop and

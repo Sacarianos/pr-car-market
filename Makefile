@@ -1,5 +1,5 @@
 # One source of truth: CI runs `make check`, nothing else.
-.PHONY: check format format-check lint typecheck test secrets audit notebook
+.PHONY: check format format-check lint typecheck test secrets audit notebook schedule
 
 check: format-check lint typecheck test secrets audit
 	@echo "make check: all passed"
@@ -33,3 +33,7 @@ audit:
 notebook:
 	@test -f data/market.db || { echo "no data/market.db: run uv run car-market load first"; exit 1; }
 	uv run jupyter lab --config=notebooks/jupyter_config.py notebooks/market.ipynb
+
+# Runs the collector by itself about twice a week, with a Windows task.
+schedule:
+	./scripts/schedule.sh

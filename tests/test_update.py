@@ -1,0 +1,146 @@
+"""The automatic update: a daily run, then a recheck. Nothing touches the site."""
+
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from car_market import cli, daily
+from car_market.crawl import one_at_a_time
+from car_market.daily import DailyResult
+from car_market.recheck import RecheckResult
+
+LAST = Path("data/last_update.txt")
+
+
+class Runs:
+    def __init__(self) -> None:
+        self.done: list[str] = []
+        self.popups: list[tuple[str, str]] = []
+        self.daily_problem: str | None = None
+        self.recheck_problem: str | None = None
+        self.load_fails = False
+
+
+@pytest.fixture
+def runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Runs:
+    fake = Runs()
+
+    def collect(*_: object, **__: object) -> DailyResult:
+        fake.done.append("daily")
+        return DailyResult(12, 0, 0, fake.daily_problem)
+
+    def recheck(*_: object, **__: object) -> RecheckResult:
+        fake.done.append("recheck")
+        return RecheckResult(other_price=3, missing=4, older=5, problem=fake.recheck_problem)
+
+    def load(_: Path) -> int:
+        return int(fake.load_fails)
+
+    def newest(_: Path) -> int:
+        return 10_005_000
+
+    def notify(run: str, text: str) -> None:
+        fake.popups.append((run, text))
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(daily, "collect", collect)
+    monkeypatch.setattr(daily, "newest_ad", newest)
+    monkeypatch.setattr(daily, "notify", notify)
+    monkeypatch.setattr(cli, "recheck", recheck)
+    monkeypatch.setattr(cli, "load_pages", load)
+    Path("data").mkdir()
+    Path("data/market.db").touch()
+    return fake
+
+
+def run(*options: str) -> int:
+    return cli.main(["update", "--live", *options])
+
+
+def today() -> date:
+    return datetime.now(UTC).astimezone().date()
+
+
+def test_does_nothing_without_live(runs: Runs) -> None:
+    assert cli.main(["update"]) == 1
+    assert runs.done == []
+
+
+def test_runs_both_and_says_what_it_did(runs: Runs) -> None:
+    assert run() == 0
+    assert runs.done == ["daily", "recheck"]
+    assert runs.popups == [("update", "done: 12 new ads, 12 older ones opened again or saved")]
+    assert LAST.read_text() == f"{today()}\n"
+
+
+def test_a_daily_run_with_a_problem_leaves_the_site_alone(runs: Runs) -> None:
+    runs.daily_problem = "stopped early: 403 at ad 10005001"
+    assert run() == 1
+    assert runs.done == ["daily"]
+    assert runs.popups == [("daily run", "stopped early: 403 at ad 10005001")]
+    assert not LAST.exists()
+
+
+def test_a_recheck_that_stopped_early_is_tried_again_the_next_day(runs: Runs) -> None:
+    runs.recheck_problem = "stopped early: 403"
+    assert run() == 1
+    assert runs.popups == [("recheck", "stopped early: 403")]
+    assert not LAST.exists()
+
+
+def test_a_recheck_that_ended_with_a_warning_is_not_repeated_every_night(runs: Runs) -> None:
+    runs.recheck_problem = "2 results pages could not be read. See the terminal"
+    assert run() == 1
+    assert LAST.exists()
+
+
+def test_ads_that_do_not_load_do_not_skip_the_recheck(runs: Runs) -> None:
+    runs.load_fails = True
+    assert run() == 1
+    assert runs.done == ["daily", "recheck"]
+    assert LAST.exists()
+
+
+@pytest.mark.parametrize(("days_ago", "runs_now"), [(0, False), (2, False), (3, True), (9, True)])
+def test_if_due_waits_three_days(runs: Runs, days_ago: int, runs_now: bool) -> None:
+    LAST.write_text(f"{today() - timedelta(days=days_ago)}\n")
+    assert run("--if-due") == 0
+    assert bool(runs.done) is runs_now
+
+
+def test_if_due_runs_when_it_never_ran(runs: Runs) -> None:
+    assert run("--if-due") == 0
+    assert runs.done == ["daily", "recheck"]
+
+
+def test_a_date_it_cannot_read_is_said_and_does_not_stop_updates(
+    runs: Runs, capsys: pytest.CaptureFixture[str]
+) -> None:
+    LAST.write_text("soon")
+    assert run("--if-due") == 0
+    assert runs.done == ["daily", "recheck"]
+    assert "data/last_update.txt has no date in it: 'soon'" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "command",
+    [["update"], ["daily"], ["recheck"], ["scrape", "--start", "10005001"]],
+    ids=lambda command: command[0],
+)
+def test_never_two_runs_at_once(
+    runs: Runs, capsys: pytest.CaptureFixture[str], command: list[str]
+) -> None:
+    with one_at_a_time(cli.LOCK) as free:
+        assert free
+        assert cli.main([*command, "--live"]) == 1
+    assert runs.done == []
+    assert "another run is going" in capsys.readouterr().err
+
+
+def test_the_next_run_can_start_after_one_that_crashed(tmp_path: Path) -> None:
+    lock = tmp_path / "lock"
+    with pytest.raises(RuntimeError), one_at_a_time(lock):
+        raise RuntimeError
+    with one_at_a_time(lock) as free:
+        assert free

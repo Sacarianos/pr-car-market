@@ -118,6 +118,11 @@ The page has no posting date and no VIN. Trim, color, and engine appear only in 
    "Anuncio no disponible", because a block or a new page design would look like that. For
    `recheck`, it also says what the run could not read or left for another run.
 
+6. **Repeat.** `car-market update` runs `daily`, then `recheck`, and a Windows task starts it about
+   twice a week (`make schedule`). A daily run with a problem ends the update there, because the
+   site may be blocking. An update that stopped early is due again the next night. A lock lets only
+   one run open the site at a time.
+
 **Crawl rules:** one request at a time, 2 seconds apart, in a visible browser window that keeps
 its own user agent. No photos or scripts. No disguise to get past a block. Stop at once on a 403.
 Never follow a redirect: count it as a miss. Back off on timeouts, 429, and 5xx, and stop after 5
@@ -185,7 +190,7 @@ The work and its order are in the GitHub issues under #3. Each one lists what bl
 
 ## Done when
 
-- 7 daily runs in a row finish with nothing to fix. The human starts each one.
+- 7 runs in a row finish with nothing to fix.
 - 50 random ads, checked by hand, match the site.
 
 ## Open questions
