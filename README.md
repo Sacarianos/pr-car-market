@@ -6,21 +6,20 @@
 from [ClasificadosOnline](https://www.clasificadosonline.com), works out a fair asking price for a
 model, year and mileage, and compares it with what the same car asks in the United States.
 
-It is a personal project. The website it will feed is
+It is a personal, non-commercial project. The website it will feed is
 [pr-car-market.vercel.app](https://pr-car-market.vercel.app), which is **still being built** and
 shows no prices yet ([its code](https://github.com/Sacarianos/pr-car-market-web)).
 
 [What it found](#what-it-found) ·
 [How it works](#how-it-works) ·
 [Limits](#the-honest-limits) ·
-[Manners and privacy](#how-it-treats-the-ads-site) ·
+[Care and privacy](#care-and-privacy) ·
 [Run it](#run-it) ·
 [Code map](#map-of-the-code)
 
 ## What it found
 
-Worked out on December 31, 2026, from ads saved between December 24 and 30. Every price here is an
-**asking price**. Nobody sees what a car sold for.
+As of December 31, 2026. Every price here is an **asking price**. Nobody sees what a car sold for.
 
 ### In Puerto Rico
 
@@ -76,7 +75,7 @@ flowchart TD
   db --> clean["Set aside repeats<br>and odd values"]
   clean --> fair["Fair price"]
   clean --> gap["Gap with the US"]
-  us(["US dealer ads<br>from Auto.dev"]) --> ussaved["Save each answer,<br>once a month"]
+  us(["US dealer ads<br>from Auto.dev"]) --> ussaved["Save each answer"]
   ussaved --> gap
   fair -.-> web(["Website,<br>being built"])
   gap -.-> web
@@ -84,13 +83,10 @@ flowchart TD
   class fair,gap good
 ```
 
-Everything between the ads and the website happens on one laptop. The saved pages are kept, so the
-database can be rebuilt at any time without visiting the site again. It is all plain code. No AI
-reads the ads or guesses a price.
+The saved pages are kept, so the database can be rebuilt at any time without visiting the site
+again. It is all plain code. No AI reads the ads or guesses a price.
 
-### One automatic update
-
-A Windows task starts it at 7 PM, three days after the last one that finished.
+### One update
 
 ```mermaid
 ---
@@ -103,36 +99,26 @@ config:
     diagramPadding: 24
 ---
 flowchart TD
-  accTitle: One automatic update
-  accDescr: At 7 PM, three days after the last update, it looks for new ads. If that went well it rechecks the older ones. If anything looks like a block, it stops until the next 7 PM.
-  start(["7 PM, 3 days after<br>the last update"]) --> new["Look for new ads,<br>one page at a time"]
+  accTitle: One update
+  accDescr: It looks for new ads. If that went well, it rechecks the older ones. If anything looks like a block, it stops and keeps what it saved.
+  start(["Start"]) --> new["Look for new ads,<br>one page at a time"]
   new --> ok{{"Any problem?"}}
   ok -->|no| search["Read the search results<br>of every make"]
-  ok -->|yes| stop(["Stop until<br>the next 7 PM"])
+  ok -->|yes| stop(["Stop"])
   search --> open["Open ads with a new price,<br>ads no longer listed,<br>and older ones we missed"]
   open --> odd{{"Looks blocked?"}}
   odd -->|yes| stop
   odd -->|no| tell["Say how many<br>ads it found"]
-  tell --> done(["Finished.<br>Wait 3 days"])
+  tell --> done(["Finished"])
   classDef good fill:#d3f0dc,stroke:#2d8a4e,color:#10351d
   classDef bad fill:#fbdcd8,stroke:#c0392b,color:#4a120b
   class done good
   class stop bad
 ```
 
-It can stop at any request, not only at the end of a step. What it saved until then is kept, and a
-Windows notification says why it stopped.
-
-| It stops when | How soon |
-|---|---|
-| The site refuses a page, or gives any answer it doesn't expect | At once |
-| Pages time out, or the site says it's busy or has an error | After 5 in a row, waiting longer each time |
-| Search results can't be read | After 5 in a row |
-| New ad numbers show no ad, which is also how a day's new ads normally end | After 100 in a row. It reports a possible block if over 10 of those pages look odd |
-| Rechecked pages show neither an ad nor "no longer available" | After 10 in a row |
-| Most prices of a make look different, and opening 5 of those ads doesn't confirm it | At once |
-| Searches for different years show the same ads | At once |
-| It has read 3,000 pages of search results | At once |
+It can stop at any page, not only at the end of a step, and it keeps what it saved until then. It
+stops at once if the site refuses a page, and after a few in a row if pages time out or can't be
+read.
 
 An ad is marked as gone only when its own page says so. A block or a timeout never counts as gone,
 and gone doesn't mean sold.
@@ -228,8 +214,7 @@ flowchart TD
   class out bad
 ```
 
-It takes local ads from 2015 on, and lists the main models it left out, with the reason. "Like it"
-means the same version, up to a year older or newer, with US ads that reach the car's year and
+"Like it" means the same version, up to a year older or newer, with US ads that reach the car's year and
 miles. Hybrids, diesels and gas cars are kept apart, except when the US has that version only as a
 hybrid.
 
@@ -246,37 +231,14 @@ With a made-up car: it asks $20,000 here and similar US ads come to $16,000, so 
   out. Those may be cheaper cars.
 - **Some things are not matched.** Color, accidents, title history, packages and, in pickups, cab
   and bed size can all change a price.
-- **The history is short.** The first ads were saved on December 24, 2026, so it can't show trends
-  yet.
+- **The history is short.** It started in December 2026, so it can't show trends yet.
 
-What it left out, on December 31, 2026:
+## Care and privacy
 
-| Ads | Why | Left out of |
-|--:|---|---|
-| 297 | Not a car, like a trailer or a big truck | Everything |
-| 292 | Another ad for the same car | Everything |
-| 4 | A type of vehicle it doesn't know | Everything |
-| 1,236 | No price | Prices |
-| 157 | Price looks wrong, like a monthly payment | Prices |
-| 3,032 | No miles, and not marked new | Anything that uses miles |
-| 508 | Too few or too many miles for its age | Anything that uses miles |
-
-A price looks wrong under $500, over $1,000,000, or when it is under a third or over four times the
-middle price of similar cars.
-
-## How it treats the ads site
-
-- **Slow.** One page at a time, with 2 seconds between pages.
-- **Light.** It loads the page and nothing else. No photos, no scripts.
-- **In the open.** The site turns away hidden browsers and command line tools, so this opens a normal
-  window that you can see. It doesn't pretend to be anything else.
-- **It stops when told no.** One refused page ends the run, and it doesn't try again until the next 7
-  PM.
-- **Not for business.** The site's automatic reply, in December 2026, allowed collecting the data
-  for non-commercial use only.
-
-**What stays private.** Saved ads, seller names, phones and the answers from Auto.dev live in a
-`data/` folder on one laptop, and Git ignores it. Seller names and phones never leave it.
+- **Slow and light.** It opens one page at a time, with a pause in between, and loads no photos.
+- **It stops when told no.** One refused page ends the update.
+- **No personal details.** Seller names and phones are never published, and the collected ads are not
+  in this repo.
 
 ## Run it
 
@@ -294,45 +256,15 @@ before each of these, like `uv run car-market report`:
 
 | Command | What it does |
 |---|---|
-| `scrape --start ID --live` | Saves the first ads, 20 from that ad number on, or as many as `--count` says |
-| `daily --live` | Saves the new ads since the last run |
-| `recheck --live` | Looks for new prices and removed ads |
-| `update --live` | Runs both, one after the other |
-| `load` | Puts the saved pages in `data/market.db` |
+| `scrape --start ID --live` | Saves a first few ads, from that ad number on |
+| `update --live` | Saves the new ads, then looks for new prices and removed ads |
+| `load` | Puts the saved pages in the database |
 | `report` | Shows how many ads count, and why not all |
-| `us-prices --live` | Saves this month's US ads from Auto.dev |
+| `us-prices --live` | Saves US ads from Auto.dev, with your own free key |
 | `us-gap` | Compares asking prices here with the US |
 
-Without `--live`, nothing touches the ads site or Auto.dev.
-
-`make notebook` opens tables, charts, and the fair price of a car you choose, in the browser.
-
-<details>
-<summary><b>More about collecting ads</b></summary>
-
-- Only one run can go at a time. A second one says so and stops.
-- `recheck` also saves up to 2,000 older ads a run (`--old-ads`), and opens 3,000 ads at most.
-- If the daily run has a problem, `update` leaves the site alone and skips the recheck.
-- If the daily run stops at the same ad every day, pass that ad with `--start` and the id after it.
-- `make schedule` adds a Windows task that runs the update by itself, about twice a week: at 7 PM, 3
-  days after the last one. If the laptop was off then, it runs when you sign in again, and on
-  battery it waits until you plug it in.
-- A browser window opens while it works, so don't close it. A notification says when it is done or
-  why it stopped, and the log is `data/update.log`.
-
-</details>
-
-<details>
-<summary><b>More about the notebook and the US prices</b></summary>
-
-- `make notebook` saves the notebook without its results. If another editor saves them, `make check`
-  fails, because this repo is public.
-- `us-prices` needs a free Auto.dev key in `~/.config/car-market/auto-dev.key`, and makes about 480
-  of its 1,000 calls a month. Without `--live` it only says how many calls it would make.
-- Its answers are saved, so a second run asks for nothing it already has. It stops before the last
-  50 calls.
-
-</details>
+Without `--live`, nothing touches the ads site or Auto.dev. `make notebook` opens tables, charts, and
+the fair price of a car you choose.
 
 ## How it is tested
 
@@ -340,9 +272,8 @@ Without `--live`, nothing touches the ads site or Auto.dev.
 strict types, code style, a search for leaked passwords, and a check for known security problems in
 the packages it uses.
 
-The tests never leave the computer. The ones that need a browser open a small local site that times
-out, redirects and refuses on purpose. Each real bug gets one line in
-[docs/past-bugs.md](docs/past-bugs.md), with the rule that prevents it.
+The tests never touch the ads site. The ones that need a browser open a small made-up site that times
+out, redirects and refuses on purpose.
 
 ## Map of the code
 
@@ -360,7 +291,4 @@ Everything is in `src/car_market/`.
 | Compare with the US | `us_download.py`, `us_versions.py`, `us_gap.py` |
 | The commands | `cli.py` |
 
-- [docs/spec.md](docs/spec.md) has every rule in detail, and why.
-- [notebooks/market.ipynb](notebooks/market.ipynb) has the tables and charts.
-- [docs/maintaining.md](docs/maintaining.md) covers protecting `main` and setting up AI agents.
-- [AGENTS.md](AGENTS.md) has the rules AI agents follow here.
+The tables and charts are in [notebooks/market.ipynb](notebooks/market.ipynb).
