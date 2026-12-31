@@ -4,7 +4,7 @@ Claude Code and Codex stop a command when this exits 2 with the reason on stderr
 Antigravity ignores exit codes and reads a JSON decision from stdout.
 
 This is a seatbelt, not a wall: a determined command can hide from it (`bash -c "..."`).
-The real lock on `main` is the GitHub ruleset described in the README.
+The real lock on `main` is the GitHub ruleset described in docs/maintaining.md.
 """
 
 import json
