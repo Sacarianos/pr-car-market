@@ -56,6 +56,21 @@ The download needs a free Auto.dev key in `~/.config/car-market/auto-dev.key`, a
 of its 1,000 calls a month. Without `--live` it only says how many calls it would make. Answers are
 saved, so a second run asks for nothing it already has, and it stops before the last 50 calls.
 
+## Send the numbers to the website
+
+```bash
+uv run car-market upload          # works them out into data/upload/, one table a file, to look at
+uv run car-market upload --live   # sends them
+```
+
+Only the fields of [docs/public-data.md](docs/public-data.md) can go, and never a text that a seller
+wrote. The website shows the old numbers until all of the new ones are in. After the first upload by
+hand, each `car-market update` uploads its numbers too. To stop that, delete `data/last_upload.txt`.
+
+The address of the online database is in `~/.config/car-market/neon-uploader.url`, which the website's
+repo writes. `make check` tests the upload with a Postgres of its own (`sudo apt install postgresql`),
+and fails when the website's tables are not the ones in `tests/website`.
+
 ## Protect `main`
 
 Do this once, after the first push. On GitHub: **Settings > Rules > Rulesets > New branch

@@ -1,0 +1,303 @@
+"""The numbers that go public, from made-up ads with known answers."""
+
+from dataclasses import replace
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+import pytest
+from test_clean import database
+from us_fakes import local
+
+from car_market.clean import CleanAd, clean_ads
+from car_market.public import (
+    COLUMNS,
+    Numbers,
+    PublicDataError,
+    Row,
+    check,
+    public_numbers,
+    slug_of,
+)
+from car_market.towns import REGION_OF, REGIONS
+from car_market.us_gap import UsAd
+
+US_ON = date(2026, 12, 1)
+RAV4 = (49, 709, "Toyota", "Rav4")
+BRONCO = (18, 966, "Ford", "Bronco")
+RAPTOR = (18, 1473, "Ford", "Raptor")
+F_150 = (18, 982, "Ford", "F-150")
+X5 = (7, 5, "BMW", "BMW X5")
+
+
+def cars(count: int, start: int = 1, **ad: Any) -> list[CleanAd]:
+    """From $20,000 up in steps of $1,000, and from 30,000 miles up in steps of 5,000."""
+    made: list[CleanAd] = []
+    for n in range(count):
+        rising: dict[str, Any] = {"price": 20_000 + 1_000 * n, "mileage": 30_000 + 5_000 * n}
+        rising.update(ad)
+        made.append(local(ad_id=start + n, **rising))
+    return made
+
+
+def us_cars(count: int = 10, model: str = "Corolla", trim: str = "LE", price: int = 20_000):
+    make = "Ford" if model == "F-150" else "Toyota"
+    return [
+        UsAd(n, make, model, trim, 2023, price, 20_000 + 10_000 * n, "gas", None, 4)
+        for n in range(count)
+    ]
+
+
+def tables(ads: list[CleanAd], us: list[UsAd] | None = None) -> dict[str, list[Row]]:
+    return public_numbers(ads, us or us_cars(), US_ON).tables
+
+
+def test_the_market_counts_used_ads_and_has_its_dates() -> None:
+    ads = [*cars(3), local(ad_id=9, condition="Nuevo")]
+    late = [replace(ad, last_seen="2026-12-30T03:30:00Z") for ad in ads]
+    # Still December 29 in Puerto Rico.
+    assert tables(late)["market"] == [{"ads": 3, "ads_on": "2026-12-29", "us_on": "2026-12-01"}]
+
+
+def test_every_town_is_in_one_region_and_parts_of_a_town_count_for_it() -> None:
+    assert len(REGION_OF) == 78 == sum(len(towns.split(",")) for towns in REGIONS.values())
+    places = ["San Juan - Santurce", "San Juan", "Ponce", "Orlando", None]
+    ads = [replace(ad, town=town) for ad, town in zip(cars(5), places, strict=True)]
+    numbers = public_numbers(ads, us_cars(), US_ON)
+    found = {row["town"]: (row["region"], row["ads"]) for row in numbers.tables["towns"]}
+    assert (found["San Juan"], found["Ponce"], found["Lares"]) == (
+        ("Metro", 2),
+        ("Sur", 1),
+        ("Centro", 0),
+    )
+    assert "Orlando" not in found
+    assert "2 ads have no town of Puerto Rico, so no town counts them" in numbers.left_out
+
+
+def test_models_have_the_name_people_know() -> None:
+    ads = [
+        *cars(3, car=RAV4),
+        *cars(2, start=10, car=X5),
+        local(ad_id=20, car=(89, 3, "RAM", "2500")),
+        local(ad_id=21, car=(5, 9, "Volvo", "Otro")),
+    ]
+    found = [(row["slug"], row["make"], row["model"], row["ads"]) for row in tables(ads)["models"]]
+    assert found == [
+        ("toyota-rav4", "Toyota", "RAV4", 3),
+        ("bmw-x5", "BMW", "X5", 2),
+        ("ram-2500", "Ram", "2500", 1),
+    ]
+
+
+def test_the_kind_of_body_is_right_where_the_site_files_a_pickup_as_a_car() -> None:
+    ads = [
+        local(ad_id=1, car=(18, 1670, "Ford", "Maverick")),
+        replace(local(ad_id=2, car=RAV4), vehicle_type_id=13),
+    ]
+    bodies = {row["slug"]: row["body"] for row in tables(ads)["models"]}
+    assert bodies == {"ford-maverick": "pickup", "toyota-rav4": "suv"}
+
+
+def test_two_models_never_get_the_same_address() -> None:
+    """The one the site added first keeps it, however many ads the other has."""
+    ads = [
+        *cars(1, car=(33, 5, "Mercedes Benz", "E 450")),
+        *cars(3, start=10, car=(33, 8, "Mercedes Benz", "E-450")),
+    ]
+    numbers = public_numbers(ads, us_cars(), US_ON)
+    (model,) = numbers.tables["models"]
+    assert (model["slug"], model["model"], model["ads"]) == ("mercedes-benz-e-450", "E 450", 1)
+    assert "Mercedes-Benz E-450 (3 ads) has the address of Mercedes-Benz E 450" in numbers.left_out
+
+
+def test_addresses_are_like_the_ones_of_the_website() -> None:
+    assert slug_of("Yunque Flamboyán") == "yunque-flamboyan"
+    assert slug_of("Mazda Protegé (5)") == "mazda-protege-5"
+
+
+def test_a_year_has_what_its_ads_ask() -> None:
+    ads = [*cars(9), *cars(3, start=20, dealer_id=0)]
+    (year,) = tables(ads)["model_years"]
+    assert year["ads"] == 12
+    # Dealers ask from $20,000 to $28,000, and the 3 owners from $20,000 to $22,000.
+    assert (year["low"], year["high"]) == (21_000, 25_200)
+    assert (year["dealer_ads"], year["dealer_price"]) == (9, 24_000)
+    assert (year["owner_ads"], year["owner_price"]) == (3, None)
+
+
+def test_the_lot_has_every_ad_in_one_of_12_steps() -> None:
+    prices = [1_000, 20_000, 20_000, 21_000, 22_000, 23_000, 24_000, 24_000, 90_000]
+    ads = [local(ad_id=n, price=price, mileage=30_000 + n) for n, price in enumerate(prices, 1)]
+    (year,) = tables(ads)["model_years"]
+    assert (year["low"], year["high"]) == (20_000, 24_000)
+    assert (year["lot_under"], year["lot_over"]) == (17_000, 27_000)
+    assert year["lot"] == [1, 0, 0, 0, 2, 1, 1, 3, 0, 0, 0, 1]
+
+
+def test_ads_that_all_ask_the_same_still_have_a_lot() -> None:
+    (year,) = tables(cars(8, price=20_000))["model_years"]
+    assert (year["low"], year["high"]) == (20_000, 20_000)
+    assert year["lot_under"] < 20_000 < year["lot_over"]
+    assert sum(year["lot"]) == 8
+
+
+def test_fewer_than_8_ads_have_no_price() -> None:
+    found = tables(cars(7))
+    (year,) = found["model_years"]
+    assert (year["ads"], year["similar_ads"]) == (7, 7)
+    blank = set(COLUMNS["model_years"]) - {
+        *("slug", "year", "ads", "dealer_ads", "owner_ads", "similar_ads")
+    }
+    assert all(year[column] is None for column in blank)
+    assert found["model_prices"] == []
+
+
+def test_prices_stop_at_the_miles_the_ads_reach() -> None:
+    """From 30,000 to 65,000 miles."""
+    found = tables(cars(8, price=20_000))
+    assert [row["miles"] for row in found["model_prices"]] == [30_000, 40_000, 50_000, 60_000]
+    (year,) = found["model_years"]
+    assert (year["fewest_miles"], year["most_miles"]) == (30_000, 65_000)
+
+
+def test_the_drops_are_what_miles_and_a_year_take_away() -> None:
+    """Each year newer is worth 10% more, and each 10,000 miles 5% less."""
+    ads = [
+        local(
+            ad_id=100 * year + miles,
+            year=year,
+            mileage=miles * 1_000,
+            price=round(20_000 * 1.1 ** (year - 2023) * 0.95 ** (miles / 10 - 5)),
+        )
+        for year in (2022, 2023)
+        for miles in (30, 40, 50, 60, 70)
+    ]
+    newer, older = tables(ads)["model_years"]
+    assert (newer["year"], newer["similar_ads"]) == (2023, 10)
+    # $22,200 at 30,000 miles and $18,000 at 70,000. A year older asks $18,200, and not $20,000.
+    assert (newer["miles_drop"], newer["year_drop"]) == (4_200, 1_800)
+    assert older["year_drop"] is None  # No ad is from the year before.
+
+
+def test_the_plain_bronco_has_no_price_and_its_sport_does() -> None:
+    """Most ads don't say which one they sell, and the ones that do are the pricier."""
+    ads = [
+        *cars(9, car=BRONCO, title="Ford Bronco Raptor"),
+        *cars(9, start=20, car=BRONCO, title="Ford Bronco Sport"),
+        *cars(2, start=40, car=BRONCO, title="Ford Bronco"),
+    ]
+    numbers = public_numbers(ads, us_cars(), US_ON)
+    assert {row["slug"]: row["ads"] for row in numbers.tables["models"]} == {
+        "ford-bronco": 9,
+        "ford-bronco-sport": 9,
+    }
+    assert {row["slug"] for row in numbers.tables["model_years"]} == {"ford-bronco-sport"}
+    assert "2 ads of Ford Bronco don't say which car it is" in numbers.left_out
+
+
+def test_the_us_comparison_with_its_example() -> None:
+    (row,) = tables(cars(9, price=24_000))["versus_us"]
+    assert row == {
+        "slug": "toyota-corolla",
+        "gap": 20,
+        "here_ads": 9,
+        "us_ads": 10,
+        "versions": ["LE"],
+        "no_gap_reason": None,
+        "example_year": 2023,
+        "example_version": "LE",
+        "example_miles": 50_000,
+        "example_here": 24_000,
+        "example_us": 20_000,
+        "example_here_ads": 9,
+        "example_us_ads": 10,
+    }
+
+
+def test_a_model_without_a_comparison_says_why() -> None:
+    few = cars(9, title="Toyota Corolla")  # No version.
+    unknown = cars(30, start=100, car=X5)
+    rows = {row["slug"]: row for row in tables([*few, *unknown])["versus_us"]}
+    assert rows["toyota-corolla"]["no_gap_reason"] == "few_matches"
+    assert rows["toyota-corolla"]["here_ads"] == 0
+    assert rows["bmw-x5"]["no_gap_reason"] == "versions_unknown"
+    assert all(row["gap"] is None and row["example_here"] is None for row in rows.values())
+
+
+def test_an_example_never_tells_another_story_than_its_model() -> None:
+    """Most ads ask three times more. The one year with enough for an example asks the same."""
+    ads = [
+        *cars(8, price=20_000, mileage=50_000, year=2023),
+        *cars(4, start=20, price=60_000, mileage=50_000, year=2020),
+        *cars(5, start=30, price=60_000, mileage=50_000, year=2026),
+    ]
+    ads = [replace(ad, mileage=50_000 + ad.ad_id) for ad in ads]
+    us = [
+        replace(ad, ad_id=100 * year + ad.ad_id, year=year)
+        for year in (2020, 2023, 2026)
+        for ad in us_cars(12)
+    ]
+    (row,) = tables(ads, us)["versus_us"]
+    assert row["gap"] == 200
+    assert row["example_year"] is None
+
+
+def test_the_raptor_is_compared_by_itself() -> None:
+    ads = [
+        *cars(9, car=F_150, title="Ford F-150 XLT", price=22_000),
+        *cars(9, start=20, car=RAPTOR, title="Ford Raptor", price=80_000),
+    ]
+    raptors = [
+        replace(ad, ad_id=ad.ad_id + 50) for ad in us_cars(10, "F-150", "Raptor", price=64_000)
+    ]
+    rows = tables(ads, [*us_cars(10, "F-150", "XLT"), *raptors])["versus_us"]
+    found = {row["slug"]: (row["gap"], row["versions"]) for row in rows}
+    assert found == {"ford-f-150": (10, ["XLT"]), "ford-raptor": (25, ["RAPTOR"])}
+
+
+def changed(table: str, **values: object) -> Numbers:
+    numbers = public_numbers(cars(9), us_cars(), US_ON)
+    first, *others = numbers.tables[table]
+    return replace(numbers, tables=numbers.tables | {table: [first | values, *others]})
+
+
+@pytest.mark.parametrize(
+    ("table", "values", "why"),
+    [
+        ("models", {"phone": "x"}, "not the approved fields of models"),
+        ("models", {"model": "Corolla 787-555-0101"}, "has a text that isn't a name"),
+        ("models", {"model": "Llama al\nJosé"}, "has a text that isn't a name"),
+        ("models", {"model": "dealer@example.com"}, "has a text that isn't a name"),
+        ("towns", {"ads": 1.5}, "is not a number or a name"),
+        ("model_prices", {"miles": 10_000}, "its ads don't reach them"),
+        ("model_prices", {"miles": 150_000}, "its ads don't reach them"),
+    ],
+)
+def test_nothing_outside_of_the_list_passes_the_last_look(
+    table: str, values: Row, why: str
+) -> None:
+    with pytest.raises(PublicDataError, match=why):
+        check(changed(table, **values))
+
+
+def test_a_table_outside_of_the_list_does_not_pass() -> None:
+    numbers = public_numbers(cars(9), us_cars(), US_ON)
+    with pytest.raises(PublicDataError, match="not the approved tables"):
+        check(replace(numbers, tables=numbers.tables | {"deals": []}))
+
+
+def test_two_equal_addresses_do_not_pass() -> None:
+    numbers = public_numbers(cars(9), us_cars(), US_ON)
+    twice = numbers.tables["models"] * 2
+    with pytest.raises(PublicDataError, match="two models have the address toyota-corolla"):
+        check(replace(numbers, tables=numbers.tables | {"models": twice}))
+
+
+def test_ads_come_with_their_town(tmp_path: Path) -> None:
+    (ad,) = clean_ads(database(tmp_path, {"town": "Ponce"}))
+    assert ad.town == "Ponce"
+
+
+def test_no_ads_is_an_error() -> None:
+    with pytest.raises(PublicDataError, match="no used ads"):
+        public_numbers([], us_cars(), US_ON)

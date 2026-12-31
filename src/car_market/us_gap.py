@@ -7,6 +7,7 @@ import re
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
+from functools import cache
 from pathlib import Path
 from statistics import median
 from typing import Any
@@ -156,7 +157,7 @@ def compare(ads: Iterable[CleanAd], us: list[UsAd]) -> Report:
         car: LocalCar | str
         car = "older than 2015" if ad.year < OLDEST_YEAR else local_car(ad)
         with_list = us_name(ad.make_id, ad.model_id)
-        name = car.name if isinstance(car, LocalCar) else with_list or _local_name(ad)
+        name = car.name if isinstance(car, LocalCar) else with_list or local_name(ad)
         if with_list:
             listed.add(name)
         found = match(ad, car, us) if isinstance(car, LocalCar) else car
@@ -183,7 +184,7 @@ def compare(ads: Iterable[CleanAd], us: list[UsAd]) -> Report:
     return Report(rows, left_out)
 
 
-def _local_name(ad: CleanAd) -> str:
+def local_name(ad: CleanAd) -> str:
     return ad.model if ad.model.startswith(ad.make) else f"{ad.make} {ad.model}"
 
 
@@ -257,6 +258,7 @@ def table(report: Report) -> str:
     return "\n".join(lines)
 
 
+@cache  # The same few hundred names, millions of times.
 def _name(text: str) -> str:
     return re.sub(r"[^A-Z0-9.]", "", text.upper())
 

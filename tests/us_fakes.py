@@ -32,6 +32,7 @@ def local(
         mileage=mileage,
         condition=condition,
         vehicle_type_id=1,
+        town=None,
         dealer_id=dealer_id,
         phones="[]",
         description=description,

@@ -1,7 +1,7 @@
 # One source of truth: CI runs `make check`, nothing else.
-.PHONY: check format format-check lint typecheck test secrets audit notebook schedule
+.PHONY: check format format-check lint typecheck test website secrets audit notebook schedule
 
-check: format-check lint typecheck test secrets audit
+check: format-check lint typecheck test website secrets audit
 	@echo "make check: all passed"
 
 format:
@@ -21,11 +21,15 @@ test:
 	uv run playwright install chromium
 	uv run pytest --cov=car_market --cov-report=term-missing
 
+# The tables of the website's repo, against the copy the upload is tested with.
+website:
+	./scripts/check-format.sh
+
 secrets:
 	gitleaks git --redact --no-banner .
 
-# `make check` uses the network for two things: this public advisory database, and the browser
-# download in `test`, which does nothing once it is installed.
+# `make check` uses the network for three things: this public advisory database, the website's
+# tables in `website`, and the browser download in `test`, which does nothing once it is installed.
 audit:
 	uv run pip-audit --skip-editable --progress-spinner off
 

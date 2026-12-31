@@ -65,6 +65,7 @@ class SavedAd:
     mileage: int | None
     condition: str | None
     vehicle_type_id: int | None
+    town: str | None
     dealer_id: int
     phones: str
     description: str | None
