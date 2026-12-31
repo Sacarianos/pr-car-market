@@ -242,8 +242,8 @@ With a made-up car: it asks $20,000 here and similar US ads come to $16,000, so 
 
 ## Run it
 
-You need [uv](https://docs.astral.sh/uv/), `git`, `gh`, `jq`, `make` and
-[gitleaks](https://github.com/gitleaks/gitleaks).
+You need [uv](https://docs.astral.sh/uv/), `git`, `gh`, `jq`, `make`,
+[gitleaks](https://github.com/gitleaks/gitleaks) and Postgres (`sudo apt install postgresql`).
 
 ```bash
 uv sync
@@ -262,9 +262,15 @@ before each of these, like `uv run car-market report`:
 | `report` | Shows how many ads count, and why not all |
 | `us-prices --live` | Saves US ads from Auto.dev, with your own free key |
 | `us-gap` | Compares asking prices here with the US |
+| `upload` | Saves the numbers for the website in `data/upload/`, to look at |
+| `upload --live` | Sends them |
 
-Without `--live`, nothing touches the ads site or Auto.dev. `make notebook` opens tables, charts, and
+Without `--live`, nothing touches the ads site, Auto.dev, or the website. `make notebook` opens tables, charts, and
 the fair price of a car you choose.
+
+Only the fields of [docs/public-data.md](docs/public-data.md) can go to the website, and never a text
+that a seller wrote. It shows the old numbers until all of the new ones are in. After the first
+upload by hand, each `update` uploads its numbers too.
 
 ## How it is tested
 
@@ -273,7 +279,8 @@ strict types, code style, a search for leaked passwords, and a check for known s
 the packages it uses.
 
 The tests never touch the ads site. The ones that need a browser open a small made-up site that times
-out, redirects and refuses on purpose.
+out, redirects and refuses on purpose. The upload goes into a database that lives only on this
+computer, with the website's own tables.
 
 ## Map of the code
 
@@ -289,6 +296,7 @@ Everything is in `src/car_market/`.
 | Find the trim, like LE or Limited | `trims.py` |
 | Counts, middle prices, fair price | `market.py`, `fair.py` |
 | Compare with the US | `us_download.py`, `us_versions.py`, `us_gap.py` |
+| Send the numbers to the website | `public.py`, `towns.py`, `upload.py` |
 | The commands | `cli.py` |
 
 The tables and charts are in [notebooks/market.ipynb](notebooks/market.ipynb).

@@ -29,3 +29,11 @@ The hook in `.agents/hooks/guard.py` stops common mistakes early. This ruleset i
   guard should refuse. If it doesn't run, Git fails by itself, because that branch doesn't exist.
 - **New skill:** add it in `.agents/skills/<name>/`, then
   `ln -s ../../.agents/skills/<name> .claude/skills/<name>`. A test checks the link.
+
+## The upload to the website
+
+- To stop the uploads after each update, delete `data/last_upload.txt`.
+- The address of the online database is in `~/.config/car-market/neon-uploader.url`, which the
+  website's repo writes.
+- `make check` fails when the website's tables are not the ones in `tests/website`. Then copy the
+  website's `database/` there, and make `public.py` match.

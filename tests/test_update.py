@@ -9,6 +9,7 @@ from car_market import cli, daily
 from car_market.crawl import SECONDS_BETWEEN_REQUESTS, one_at_a_time
 from car_market.daily import DailyResult
 from car_market.recheck import RecheckResult
+from car_market.upload import UploadError
 
 LAST = Path("data/last_update.txt")
 TRIED = Path("data/last_try.txt")
@@ -84,6 +85,43 @@ def test_runs_both_and_says_what_it_did(runs: Runs) -> None:
     assert runs.done == WHOLE
     assert runs.popups == [("update", "done: 10 new ads, 12 older ones opened again or saved")]
     assert LAST.read_text() == f"{today()}\n"
+
+
+@pytest.fixture
+def uploads(runs: Runs, monkeypatch: pytest.MonkeyPatch) -> Runs:
+    def upload(*_: object) -> None:
+        runs.done.append("upload")
+
+    monkeypatch.setattr(cli, "upload_numbers", upload)
+    return runs
+
+
+def test_an_update_uploads_nothing_until_the_first_upload_by_hand(uploads: Runs) -> None:
+    assert run() == 0
+    assert uploads.done == WHOLE
+
+
+def test_after_that_each_update_uploads_its_numbers(uploads: Runs) -> None:
+    cli.LAST_UPLOAD.touch()
+    assert run() == 0
+    assert uploads.done == [*WHOLE, "upload"]
+    ((_, text),) = uploads.popups
+    assert text.startswith("done: 10 new ads")
+    assert text.endswith("The website has the new numbers")
+
+
+def test_a_failed_upload_shows_a_popup_and_does_not_open_the_site_again(
+    runs: Runs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fails(*_: object) -> None:
+        raise UploadError("no answer in 300 seconds")
+
+    monkeypatch.setattr(cli, "upload_numbers", fails)
+    cli.LAST_UPLOAD.touch()
+    assert run() == 1
+    ((_, text),) = runs.popups
+    assert text.endswith("The upload to the website failed: no answer in 300 seconds")
+    assert LAST.exists()
 
 
 def test_a_daily_run_with_a_problem_leaves_the_site_alone(runs: Runs) -> None:

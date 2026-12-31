@@ -10,6 +10,7 @@ import urllib.request
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from http.client import HTTPException, HTTPMessage
 from pathlib import Path
 from typing import IO, Any, cast
@@ -30,7 +31,8 @@ SMALL_MODEL = 30  # Under this many local ads, each counts: every version gets t
 NEWEST_YEAR = 2027
 TRIES = 3
 SECONDS_FOR_AN_ANSWER = 40  # The whole of it, headers and body.
-FINISHED = "finished"  # The file a month gets when its download got to the end.
+# The file a month gets when its download got to the end, with the day of its first answer.
+FINISHED = "finished"
 
 
 class UsDownloadError(Exception):
@@ -136,6 +138,8 @@ def download(
     log: Callable[[str], None],
     most_calls: int = MOST_CALLS,
 ) -> Downloaded:
+    if not queries:
+        raise UsDownloadError("nothing to ask")
     folder.mkdir(parents=True, exist_ok=True)
     headers = {"Authorization": f"Bearer {key}", "Accept": "application/json"}
     asked = saved_before = 0
@@ -180,7 +184,11 @@ def download(
     empty = [" ".join(version) for version, listings in found.items() if not listings]
     if found and len(empty) == len(found):
         raise UsDownloadError("stopped: every answer was empty, so something is wrong")
-    (folder / FINISHED).touch()
+    finished = folder / FINISHED
+    # A later run can ask for a few more, and the rest are still as old as they were.
+    if not finished.exists() or not finished.read_text().strip():
+        oldest = min(file.stat().st_mtime for file in folder.glob("*.json"))
+        finished.write_text(f"{datetime.fromtimestamp(oldest).date()}\n")
     return Downloaded(asked, saved_before, empty, calls_left)
 
 

@@ -19,6 +19,8 @@ FEWEST_SIMILAR_ADS = 8
 SIMILAR_YEARS = 1  # Two or three years covered more cars, and missed by more.
 
 NOT_USED = "not marked used"
+FLAT_YEAR = "Newer cars don't ask for more in these ads, so the year changed nothing."
+FLAT_MILES = "More miles don't ask for less in these ads, so miles changed nothing."
 
 
 class Priced(Protocol):
@@ -84,13 +86,13 @@ def fair_price(
     asked_trim = _known_trim(same_model[0], trim)
 
     same_years = [ad for ad in same_model if abs(ad.year - year) <= SIMILAR_YEARS]
-    reasons = {ad.ad_id: _why_not(ad) or _other_car(ad, asked_trim) for ad in same_years}
+    reasons = {ad.ad_id: why_not(ad) or _other_car(ad, asked_trim) for ad in same_years}
     similar = [ad for ad in same_years if reasons[ad.ad_id] is None]
     remarks: list[str] = []
     by_trim = False
     if asked_trim == "SPORT" and _sport_is_another_car(same_model[0]):
         remarks.append(f"Only {same_model[0].model} Sport ads, every trim together.")
-    elif _plain_name_is_unclear(same_model[0]):
+    elif plain_name_is_unclear(same_model[0]):
         remarks.append(
             f"Only ads that name an engine or trim the {same_model[0].model} Sport doesn't have. "
             "Those are often the pricier ones, so this may lean high."
@@ -171,7 +173,7 @@ def _known_trim(ad: CleanAd, trim: str | None) -> str | None:
     return wanted
 
 
-def _why_not(ad: CleanAd) -> str | None:
+def why_not(ad: CleanAd) -> str | None:
     """The first reason an ad can't be compared, or None."""
     if ad.price_counts and ad.mileage_counts and ad.condition == "Usado":
         return None
@@ -184,7 +186,7 @@ def _sport_is_another_car(ad: CleanAd) -> bool:
     return (ad.make_id, ad.model_id) in WITH_ANOTHER_SPORT
 
 
-def _plain_name_is_unclear(ad: CleanAd) -> bool:
+def plain_name_is_unclear(ad: CleanAd) -> bool:
     model = WITH_ANOTHER_SPORT.get((ad.make_id, ad.model_id))
     return model is not None and bool(model.sport_engines)
 
@@ -214,9 +216,9 @@ def adjusted(ads: Sequence[Priced], year: int, mileage: int) -> tuple[dict[int, 
     a_year, a_mile = _effects([(car[1], car[2], car[3]) for car in cars])
     remarks: list[str] = []
     if not a_year and len({car[1] for car in cars}) > 1:
-        remarks.append("Newer cars don't ask for more in these ads, so the year changed nothing.")
+        remarks.append(FLAT_YEAR)
     if not a_mile:
-        remarks.append("More miles don't ask for less in these ads, so miles changed nothing.")
+        remarks.append(FLAT_MILES)
     prices = {
         ad_id: round(exp(price + a_year * (year - its_year) + a_mile * (mileage - its_miles)))
         for ad_id, its_year, its_miles, price in cars

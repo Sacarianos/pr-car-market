@@ -14,6 +14,9 @@ The cars in the examples are made up. "Page" is where the website uses it.
 - [ ] The owner read the terms of ClasificadosOnline. Its automatic reply in December 2026 allowed
       collecting the data for **non-commercial use only**, so the site can't sell anything, show ads,
       or charge.
+- [ ] The owner looked at the numbers that `car-market upload` saves in `data/upload/`.
+
+The first upload is the owner's to start. No agent runs it before both boxes are checked.
 
 ## A. The whole market
 
@@ -89,6 +92,25 @@ the website has no permission to read yet.
 | 30 | The day it was last checked | December 28, 2026 | Deals |
 
 An ad leaves the website when it is gone, or when nobody checked it for 10 days.
+
+## How the upload treats the odd cases
+
+- Prices are rounded to $100.
+- "Used ads" are the ones marked used, without repeats. An ad that is gone still counts, as in the
+  rest of the analysis.
+- **Ford Bronco:** the site mixes it with the Bronco Sport, and most of the plain Bronco's ads don't
+  say which one it is. The ones that do are the pricier, so it gets its number of ads and its
+  comparison with the US, and no price. The Bronco Sport gets everything.
+- **Ford Raptor:** its own model here and in the comparison, although the US calls it an F-150.
+- A price drop (lines 13 and 14) is missing when the ads can't show one, and never $0 for that.
+- A model whose name isn't a plain name, or an ad with an impossible year, is left out.
+- An example car (line 16) needs 8 ads on both sides, and a gap within 5 points of its model's.
+  Otherwise there is none.
+- When two models of the site get the same address, the one the site added first keeps it and the
+  other is left out.
+- The log of each upload names everything that was left out.
+
+Lines 22 to 24 wait for the issues that work them out, and group G for its own.
 
 ## Never leaves the laptop
 

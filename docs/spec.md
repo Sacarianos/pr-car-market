@@ -126,6 +126,12 @@ The page has no posting date and no VIN. Trim, color, and engine appear only in 
    there, because the site may be blocking. Ads that don't load are not that kind of problem. A
    lock lets only one run open the site at a time.
 
+7. **Upload.** `car-market upload` works out the numbers of `docs/public-data.md` and sends them to
+   the website's database. After the first one by hand, each `update` that finishes does it too. All
+   the numbers change at once or none do. It stops, and the website keeps its old numbers, when a
+   field isn't on the list, the website's tables changed, the website has newer numbers, or there
+   are over 10% fewer ads than online.
+
 **Crawl rules:** one request at a time, 2 seconds apart, in a visible browser window that keeps
 its own user agent. No photos or scripts. No disguise to get past a block. Stop at once on a 403.
 Never follow a redirect: count it as a miss. Back off on timeouts, 429, and 5xx, and stop after 5

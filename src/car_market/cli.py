@@ -9,15 +9,17 @@ import time
 import traceback
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, fields
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from car_market import __version__, daily, history
 from car_market.ad_page import Ad, AdPageError, parse_ad
 from car_market.clean import clean_ads, summary
 from car_market.crawl import SECONDS_BETWEEN_REQUESTS, crawl, one_at_a_time
+from car_market.public import COLUMNS, Numbers, PublicDataError, public_numbers
 from car_market.recheck import RecheckResult, recheck
 from car_market.store import StoreError, find_pages, load_folder
+from car_market.upload import ADDRESS_FILE, UploadError, read_address, upload
 from car_market.us_download import (
     FINISHED,
     MOST_CALLS,
@@ -35,6 +37,9 @@ US_PRICES = Path("data/us")
 OLD_ADS = 2000  # The most older ads a recheck saves.
 LAST_UPDATE = Path("data/last_update.txt")  # The day the last whole one started.
 LAST_TRY = Path("data/last_try.txt")  # When the last one started, whole or not.
+TO_UPLOAD = Path("data/upload")  # What an upload sends, one table a file, to look at.
+# The day of the last upload. Without it an update uploads nothing, so the first one is by hand.
+LAST_UPLOAD = Path("data/last_upload.txt")
 DAYS_BETWEEN_UPDATES = 3  # About twice a week.
 UPDATE_HOUR = 19  # 7 PM. The Windows task in scripts/schedule.sh starts then too.
 # Outside the project folder, so runs from two copies of it can't overlap either.
@@ -74,7 +79,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     prices.add_argument("--live", action="store_true", help="really ask Auto.dev")
     prices.add_argument("--most-calls", type=int, default=MOST_CALLS, help="most calls in one run")
     gap = commands.add_parser("us-gap", help="compare asking prices here with the US")
-    for command in (prices, gap):
+    online = commands.add_parser("upload", help="send the public numbers to the website")
+    online.add_argument("--live", action="store_true", help="really send them")
+    for command in (prices, gap, online):
         command.add_argument("--db", type=Path, default=DATABASE)
         command.add_argument("--folder", type=Path, default=US_PRICES)
     args = parser.parse_args(argv)
@@ -88,6 +95,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return us_prices(args.db, args.folder, args.live, args.most_calls)
     if args.command == "us-gap":
         return us_gap(args.db, args.folder)
+    if args.command == "upload":
+        return upload_by_hand(args.db, args.folder, args.live)
     if args.command in {"scrape", "daily", "recheck", "update"}:
         return run_live(args)
     parser.print_help()
@@ -223,8 +232,75 @@ def update_live(folder: Path) -> int:
         return 1
     new = found.found - found.gaps_filled
     opened = again.other_price + again.missing + again.older
-    _tell_update(f"done: {new} new ads, {opened} older ones opened again or saved")
+    done = f"done: {new} new ads, {opened} older ones opened again or saved"
+    if not LAST_UPLOAD.exists():
+        _tell_update(done)
+        return 0
+    try:
+        upload_numbers(DATABASE, US_PRICES, log)
+    except Exception as error:  # The ads are saved. Only the website is behind.
+        traceback.print_exc()
+        _tell_update(f"{done}. The upload to the website failed: {error}")
+        return 1
+    _tell_update(f"{done}. The website has the new numbers")
     return 0
+
+
+def upload_by_hand(db: Path, folder: Path, live: bool) -> int:
+    """Without --live, only save what would go to the website, to look at it."""
+
+    def log(line: str) -> None:
+        print(line, file=sys.stderr)
+
+    with one_at_a_time(LOCK) as free:
+        if not free:
+            log("nothing uploaded: another run is going")
+            return 1
+        try:
+            if live:
+                upload_numbers(db, folder, log)
+                log("uploaded. From now on, each update uploads its numbers too")
+                return 0
+            save_numbers(work_out(db, folder), log)
+        except (StoreError, sqlite3.Error, UsDataError, PublicDataError, UploadError) as error:
+            log(f"nothing uploaded: {error}")
+            return 1
+    log("nothing uploaded: add --live to send them")
+    return 1
+
+
+def upload_numbers(db: Path, folder: Path, log: Callable[[str], None]) -> None:
+    numbers = work_out(db, folder)
+    save_numbers(numbers, log)
+    upload(numbers, read_address(ADDRESS_FILE))
+    LAST_UPLOAD.write_text(f"{datetime.now().date()}\n")
+
+
+def work_out(db: Path, folder: Path) -> Numbers:
+    if not db.exists():
+        raise PublicDataError(f"no database at {db}: run car-market load first")
+    months = _us_months(folder)
+    if not months:
+        raise PublicDataError(f"no US ads in {folder}")
+    marker = months[-1] / FINISHED
+    try:
+        saved_on = date.fromisoformat(marker.read_text().strip())
+    except ValueError:
+        raise PublicDataError(f"{marker} has no date in it: run us-prices --live again") from None
+    return public_numbers(clean_ads(db), read_saved(months[-1]).ads, saved_on)
+
+
+def save_numbers(numbers: Numbers, log: Callable[[str], None]) -> None:
+    TO_UPLOAD.mkdir(parents=True, exist_ok=True)
+    for name, rows in numbers.tables.items():
+        with (TO_UPLOAD / f"{name}.csv").open("w", newline="") as file:
+            writer = csv.DictWriter(file, COLUMNS[name])
+            writer.writeheader()
+            writer.writerows(rows)
+        log(f"{len(rows):7,}  {name}")
+    for line in numbers.left_out:
+        log(f"left out: {line}")
+    log(f"saved in {TO_UPLOAD}")
 
 
 def is_due(now: datetime, log: Callable[[str], None]) -> bool:
@@ -367,13 +443,7 @@ def us_prices(db: Path, folder: Path, live: bool, most_calls: int) -> int:
 
 def us_gap(db: Path, folder: Path) -> int:
     """Compare with the newest month of US ads."""
-    every = sorted(path for path in folder.glob("20??-??") if path.is_dir())
-    months = [month for month in every if (month / FINISHED).exists()]
-    if every and every[-1] not in months:
-        print(
-            f"the download of {every[-1].name} did not finish: run us-prices --live again",
-            file=sys.stderr,
-        )
+    months = _us_months(folder)
     if not db.exists() or not months:
         missing_one = f"database at {db}" if not db.exists() else f"US ads in {folder}"
         print(f"no {missing_one}", file=sys.stderr)
@@ -389,6 +459,18 @@ def us_gap(db: Path, folder: Path) -> int:
         f"without a price or miles.\n{table(found)}"
     )
     return 0
+
+
+def _us_months(folder: Path) -> list[Path]:
+    """The months of US ads that finished, oldest first."""
+    every = sorted(path for path in folder.glob("20??-??") if path.is_dir())
+    months = [month for month in every if (month / FINISHED).exists()]
+    if every and every[-1] not in months:
+        print(
+            f"the download of {every[-1].name} did not finish: run us-prices --live again",
+            file=sys.stderr,
+        )
+    return months
 
 
 def report() -> int:
