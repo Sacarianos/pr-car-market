@@ -164,10 +164,9 @@ flowchart TD
   class none bad
 ```
 
-"Enough" means at least 8 ads, and that they reach your car's year and miles. It says so
-when it had to use every trim, and why when there is no price. How much a year or a
-mile is worth comes from those same ads. The answer shows dealers, private sellers, and both
-together.
+"Enough" means at least 8 ads, and that they reach your car's year and miles. It says so when it had
+to use every trim, and why when there is no price. How much a year or a mile is worth comes from
+those same ads. The answer shows dealers, private sellers, and both together.
 
 <details>
 <summary><b>An example with a made-up car</b></summary>
@@ -227,10 +226,12 @@ flowchart TD
   class out bad
 ```
 
-It takes local ads from 2015 on, and lists each model left out with the reason. "Like it" means the
-same version, up to a year older or newer, with US ads that reach the car's year and miles. Hybrids, diesels and gas cars are kept apart, except when the US has that version only as a
-hybrid. With a made-up car: it asks $20,000 here, similar US ads come to $16,000, so its gap is 25%
-more.
+It takes local ads from 2015 on, and lists the main models it left out, with the reason. "Like it"
+means the same version, up to a year older or newer, with US ads that reach the car's year and
+miles. Hybrids, diesels and gas cars are kept apart, except when the US has that version only as a
+hybrid.
+
+With a made-up car: it asks $20,000 here and similar US ads come to $16,000, so its gap is 25% more.
 
 ## The honest limits
 
