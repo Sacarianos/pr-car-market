@@ -1,7 +1,11 @@
 # What goes public
 
-Every number and field the website may get. Nothing outside of this list is uploaded, and a new
-field needs a new line here first. The owner approves this list by merging it.
+Every number and field that the online database may get. Nothing outside of this list is uploaded,
+and a new field needs a new line here first. The owner approved it on December 31, 2026:
+
+- **Lines 1 to 24** go to the database, and the website shows them.
+- **Lines 25 to 30** go to the database too, but the website can't read them until the owner says yes
+  to the Deals page.
 
 The cars in the examples are made up. "Page" is where the website uses it.
 
@@ -10,7 +14,6 @@ The cars in the examples are made up. "Page" is where the website uses it.
 - [ ] The owner read the terms of ClasificadosOnline. Its automatic reply in December 2026 allowed
       collecting the data for **non-commercial use only**, so the site can't sell anything, show ads,
       or charge.
-- [ ] The first upload has only lines 1 to 24. Group G waits for its own yes.
 
 ## A. The whole market
 
@@ -73,7 +76,8 @@ these results.
 
 ## G. Single ads, only for Deals
 
-This is the only group about one ad and not about many. It needs its own yes.
+This is the only group about one ad and not about many. The database keeps it in its own table, which
+the website has no permission to read yet.
 
 | # | Field | Example | Page |
 |---|---|---|---|
@@ -86,7 +90,7 @@ This is the only group about one ad and not about many. It needs its own yes.
 
 An ad leaves the website when it is gone, or when nobody checked it for 10 days.
 
-## Never goes public
+## Never leaves the laptop
 
 A test must fail if any of these would be uploaded:
 
