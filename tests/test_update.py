@@ -120,7 +120,7 @@ def test_a_failed_upload_shows_a_popup_and_does_not_open_the_site_again(
     cli.LAST_UPLOAD.touch()
     assert run() == 1
     ((_, text),) = runs.popups
-    assert text.endswith("The website keeps its old numbers: no answer in 300 seconds")
+    assert text.endswith("The upload to the website failed: no answer in 300 seconds")
     assert LAST.exists()
 
 

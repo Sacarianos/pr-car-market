@@ -9,7 +9,7 @@ import time
 import traceback
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, fields
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from car_market import __version__, daily, history
@@ -240,7 +240,7 @@ def update_live(folder: Path) -> int:
         upload_numbers(DATABASE, US_PRICES, log)
     except Exception as error:  # The ads are saved. Only the website is behind.
         traceback.print_exc()
-        _tell_update(f"{done}. The website keeps its old numbers: {error}")
+        _tell_update(f"{done}. The upload to the website failed: {error}")
         return 1
     _tell_update(f"{done}. The website has the new numbers")
     return 0
@@ -282,7 +282,11 @@ def work_out(db: Path, folder: Path) -> Numbers:
     months = _us_months(folder)
     if not months:
         raise PublicDataError(f"no US ads in {folder}")
-    saved_on = datetime.fromtimestamp((months[-1] / FINISHED).stat().st_mtime).date()
+    marker = months[-1] / FINISHED
+    try:
+        saved_on = date.fromisoformat(marker.read_text().strip())
+    except ValueError:
+        raise PublicDataError(f"{marker} has no date in it: run us-prices --live again") from None
     return public_numbers(clean_ads(db), read_saved(months[-1]).ads, saved_on)
 
 

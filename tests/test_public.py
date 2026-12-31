@@ -179,6 +179,50 @@ def test_the_drops_are_what_miles_and_a_year_take_away() -> None:
     assert older["year_drop"] is None  # No ad is from the year before.
 
 
+def test_a_drop_the_ads_cannot_show_is_missing_and_never_zero() -> None:
+    """Here the newer cars and the ones with more miles don't ask for less."""
+    ads = [*cars(9, year=2022), *cars(9, start=20, price=20_000, year=2023)]
+    newer = tables(ads)["model_years"][0]
+    assert (newer["fewest_miles"], newer["most_miles"]) == (30_000, 70_000)
+    assert (newer["miles_drop"], newer["year_drop"]) == (None, None)
+
+
+def test_a_price_at_one_number_of_miles_has_no_drop() -> None:
+    ads = [local(ad_id=n, price=30_000 - 500 * n, mileage=45_000 + 900 * n) for n in range(1, 10)]
+    found = tables(ads)
+    assert [row["miles"] for row in found["model_prices"]] == [50_000]
+    assert found["model_years"][0]["miles_drop"] is None
+
+
+@pytest.mark.parametrize("name", ["F#1", "Cee\u2019d", "320/325/330", "", "x" * 61, "¿?"])
+def test_one_odd_name_leaves_out_its_model_and_nothing_else(name: str) -> None:
+    odd = cars(2, start=50, car=(5, 8, "Kia", name))
+    numbers = public_numbers([*cars(9), *odd], us_cars(), US_ON)
+    assert [row["slug"] for row in numbers.tables["models"]] == ["toyota-corolla"]
+    assert "2 ads of the site's model 8, make 5: its name can't go public" in numbers.left_out
+
+
+@pytest.mark.parametrize("year", [0, 1899, 20222])
+def test_an_impossible_year_is_left_out(year: int) -> None:
+    numbers = public_numbers([*cars(9), local(ad_id=50, year=year)], us_cars(), US_ON)
+    assert [row["year"] for row in numbers.tables["model_years"]] == [2023]
+    assert "1 ads have an impossible year" in numbers.left_out
+
+
+def test_a_price_never_rounds_to_zero() -> None:
+    """An older one asks far less, and so does one with many miles. Both together ask about $9."""
+    kinds = [(2016, 10, 40_000), (2016, 155, 600), (2015, 10, 600)]
+    ads = [
+        local(ad_id=100 * at + n, year=year, mileage=miles * 1_000 + n, price=price)
+        for at, (year, miles, price) in enumerate(kinds)
+        for n in range(1, 5)
+    ]
+    older = [row for row in tables(ads)["model_prices"] if row["year"] == 2015]
+    assert (older[0]["miles"], older[0]["low"]) == (20_000, 400)  # $449 by hand.
+    assert 0 < len(older) < 14
+    assert all(row["low"] > 0 for row in older)
+
+
 def test_the_plain_bronco_has_no_price_and_its_sport_does() -> None:
     """Most ads don't say which one they sell, and the ones that do are the pricier."""
     ads = [

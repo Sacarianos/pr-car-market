@@ -102,6 +102,8 @@ An ad leaves the website when it is gone, or when nobody checked it for 10 days.
   say which one it is. The ones that do are the pricier, so it gets its number of ads and its
   comparison with the US, and no price. The Bronco Sport gets everything.
 - **Ford Raptor:** its own model here and in the comparison, although the US calls it an F-150.
+- A price drop (lines 13 and 14) is missing when the ads can't show one, and never $0 for that.
+- A model whose name isn't a plain name, or an ad with an impossible year, is left out.
 - An example car (line 16) needs 8 ads on both sides, and a gap within 5 points of its model's.
   Otherwise there is none.
 - When two models of the site get the same address, the one the site added first keeps it and the

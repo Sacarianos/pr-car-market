@@ -11,6 +11,7 @@ from car_market.public import COLUMNS, Numbers, PublicDataError, Row, check
 
 ADDRESS_FILE = Path.home() / ".config" / "car-market" / "neon-uploader.url"
 MOST_SECONDS = 300
+NOT_AN_ADDRESS = "the address of the online database doesn't look like one"
 LOWEST_SHARE = 0.9  # Of the ads online now. Ads are never deleted, so fewer means a mistake.
 
 # Tables that others point to. Their rows are changed in place: deleting a model would also delete
@@ -30,7 +31,8 @@ FORMAT = """
 
 
 class UploadError(Exception):
-    """Nothing was uploaded. The website keeps its old numbers."""
+    """The upload didn't finish. The website has all of the old numbers, or all of the new ones when
+    the connection was lost at the very end. It is safe to run it again."""
 
 
 def upload(numbers: Numbers, address: str) -> None:
@@ -40,7 +42,7 @@ def upload(numbers: Numbers, address: str) -> None:
         raise UploadError(str(error)) from error
     _check_format(address)
     _check_newer(numbers, address)
-    run(address, _script(numbers), "--single-transaction")
+    run(address, _script(numbers))
 
 
 def read_address(file: Path) -> str:
@@ -50,11 +52,11 @@ def read_address(file: Path) -> str:
         raise UploadError(f"no address of the online database: can't read {file}") from error
 
 
-def run(address: str, sql: str, *options: str) -> str:
+def run(address: str, sql: str) -> str:
     """What psql prints. The password goes in its environment, where a list of programs doesn't
     show it."""
     command = ["psql", "--no-psqlrc", "--no-password", "--quiet", "--tuples-only", "--no-align"]
-    command += ["--set=ON_ERROR_STOP=1", "--file=-", *options]
+    command += ["--set=ON_ERROR_STOP=1", "--file=-"]
     try:
         done = subprocess.run(
             command,
@@ -77,13 +79,18 @@ def run(address: str, sql: str, *options: str) -> str:
 
 def _sign_in(address: str) -> dict[str, str]:
     """The address as the settings that psql reads."""
-    url = urlsplit(address)
-    if url.scheme not in {"postgres", "postgresql"} or not url.username:
-        raise UploadError("the address of the online database doesn't look like one")
+    try:
+        url = urlsplit(address)
+        port = url.port or 5432
+    except ValueError:
+        raise UploadError(NOT_AN_ADDRESS) from None  # Without the cause: it has the password.
+    # An "@" after the host is from a password that wasn't written right.
+    if url.scheme not in {"postgres", "postgresql"} or not url.username or "@" in url.path:
+        raise UploadError(NOT_AN_ADDRESS)
     options = parse_qs(url.query)
     return {
         "PGHOST": options.get("host", [url.hostname or ""])[0],
-        "PGPORT": str(url.port or 5432),
+        "PGPORT": str(port),
         "PGUSER": unquote(url.username),
         "PGPASSWORD": unquote(url.password or ""),
         "PGDATABASE": unquote(url.path[1:]),
@@ -117,9 +124,10 @@ def _check_newer(numbers: Numbers, address: str) -> None:
 
 
 def _script(numbers: Numbers) -> str:
-    """Rows go as JSON, so a value can never be read as a command."""
+    """Rows go as JSON, so a value can never be read as a command. The website sees nothing before
+    the commit, and a script that was cut has none."""
     parents = list(KEYS)
-    steps = [f"delete from {table};" for table in REPLACED]
+    steps = ["begin;", *(f"delete from {table};" for table in REPLACED)]
     for table in parents:
         key, *others = (KEYS[table], *(name for name in COLUMNS[table] if name != KEYS[table]))
         change = ", ".join(f"{name} = excluded.{name}" for name in others)
@@ -134,6 +142,7 @@ def _script(numbers: Numbers) -> str:
             f"delete from {table} where {KEYS[table]} not in (select {KEYS[table]} from {kept});"
         )
     steps += [_insert(table, numbers.tables[table]) + ";" for table in reversed(REPLACED)]
+    steps.append("commit;")
     return "\n".join(steps)
 
 

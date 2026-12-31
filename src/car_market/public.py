@@ -15,6 +15,8 @@ from zoneinfo import ZoneInfo
 from car_market.clean import CleanAd
 from car_market.fair import (
     FEWEST_SIMILAR_ADS,
+    FLAT_MILES,
+    FLAT_YEAR,
     SIMILAR_YEARS,
     adjusted,
     plain_name_is_unclear,
@@ -48,6 +50,7 @@ COLUMNS: dict[str, tuple[str, ...]] = {
 Row = dict[str, Any]
 
 PUERTO_RICO = ZoneInfo("America/Puerto_Rico")
+YEARS = range(1900, 2101)
 MILES = range(10_000, 150_001, 10_000)
 ROUND_TO = 100  # Dollars. Closer than that would look surer than it is.
 LOT_STEPS = 12
@@ -97,7 +100,10 @@ def public_numbers(ads: Sequence[CleanAd], us: list[UsAd], us_on: date) -> Numbe
     used = [ad for ad in ads if ad.counts and ad.condition == "Usado"]
     if not used:
         raise PublicDataError("no used ads at all")
-    models, left_out = _models(used)
+    possible = [ad for ad in used if ad.year in YEARS]
+    models, left_out = _models(possible)
+    if odd := len(used) - len(possible):
+        left_out.append(f"{odd} ads have an impossible year")
     towns = Counter(town_of(ad.town) for ad in used)
     if nowhere := towns.pop(None, 0):
         left_out.append(f"{nowhere} ads have no town of Puerto Rico, so no town counts them")
@@ -175,6 +181,14 @@ def _models(used: list[CleanAd]) -> tuple[list[Model], list[str]]:
     left_out = [f"{ads} ads of {name} don't say which car it is" for name, ads in unclear.items()]
     models: list[Model] = []
     for slug, same in found.items():
+        for ids in [ids for ids in same if not _can_be_public(slug, *names[slug][ids])]:
+            make_id, model_id = ids
+            left_out.append(
+                f"{len(same.pop(ids))} ads of the site's model {model_id}, make {make_id}: "
+                "its name can't go public"
+            )
+        if not same:
+            continue
         # The model that the site added first keeps the address, so it never changes hands.
         first, *others = sorted(same)
         make, model = names[slug][first]
@@ -184,6 +198,12 @@ def _models(used: list[CleanAd]) -> tuple[list[Model], list[str]]:
             for ids in others
         ]
     return sorted(models, key=lambda model: (-len(model.ads), model.slug)), left_out
+
+
+def _can_be_public(*names: str) -> bool:
+    return all(
+        NAME.fullmatch(name) and sum(map(str.isdigit, name)) <= MOST_DIGITS for name in names
+    )
 
 
 def _body(model: Model) -> str:
@@ -262,27 +282,29 @@ def _asked(group: list[CleanAd]) -> Row:
 
 def _by_miles(similar: list[CleanAd], year: int) -> dict[int, PriceRange]:
     """The price at each 10,000 miles that the ads reach."""
-    return {
+    found = {
         miles: _range(list(adjusted(similar, year, miles)[0].values()))
         for miles in MILES
         if too_little(similar, year, miles, "similar") is None
     }
+    # A very cheap car can round to $0 with many miles.
+    return {miles: price for miles, price in found.items() if price.low}
 
 
 def _drops(similar: list[CleanAd], year: int, prices: dict[int, PriceRange]) -> Row:
-    """How far the ads reach, and what the price loses with miles and with a year."""
+    """How far the ads reach, and what the price loses with miles and with a year. A drop is
+    missing when the ads can't show one, and never $0 for that."""
     row: Row = dict.fromkeys(("fewest_miles", "most_miles", "miles_drop", "year_drop"))
     if not prices:
         return row
     every = [_miles(ad) for ad in similar]
-    middles = [_middle(price) for price in prices.values()]
-    row |= {
-        "fewest_miles": min(every),
-        "most_miles": max(every),
-        "miles_drop": middles[0] - middles[-1],
-    }
-    if min(ad.year for ad in similar) < year:
-        usual = round(median(every))
+    usual = round(median(every))
+    _, flat = adjusted(similar, year, usual)
+    row |= {"fewest_miles": min(every), "most_miles": max(every)}
+    if len(prices) > 1 and FLAT_MILES not in flat:
+        first, *_, last = (_middle(price) for price in prices.values())
+        row["miles_drop"] = first - last
+    if min(ad.year for ad in similar) < year and FLAT_YEAR not in flat:
         now, older = (
             _middle(_range(list(adjusted(similar, its_year, usual)[0].values())))
             for its_year in (year, year - 1)
@@ -425,7 +447,7 @@ def _check_value(table: str, column: str, value: object) -> None:
         date.fromisoformat(value)
     elif column == "no_gap_reason" and value in NO_GAP_REASONS:
         return
-    elif not NAME.fullmatch(value) or sum(map(str.isdigit, value)) > MOST_DIGITS:
+    elif not _can_be_public(value):
         # Without the text: it goes to a log and a popup.
         raise PublicDataError(f"{table}.{column} has a text that isn't a name")
 

@@ -1,4 +1,6 @@
 import json
+import os
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -152,6 +154,30 @@ def test_an_empty_answer_is_an_error_even_when_it_was_saved(tmp_path: Path) -> N
     second = run(tmp_path, NoXse(), queries)
 
     assert first.empty == second.empty == ["Toyota Corolla XSE"]
+
+
+def test_a_finished_month_keeps_the_date_of_its_prices(tmp_path: Path) -> None:
+    """Running it again asks for nothing, so the prices are as old as before."""
+    run(tmp_path, FakeApi(), plan(ads(40)))
+    assert (tmp_path / "finished").read_text() == f"{date.today()}\n"
+    (tmp_path / "finished").write_text("2026-12-05\n")
+
+    again = FakeApi()
+    run(tmp_path, again, plan(ads(40)))
+
+    assert again.urls == []
+    assert (tmp_path / "finished").read_text() == "2026-12-05\n"
+
+
+def test_a_finished_month_without_a_date_gets_the_one_of_its_answers(tmp_path: Path) -> None:
+    run(tmp_path, FakeApi(), plan(ads(40)))
+    (tmp_path / "finished").write_text("")
+    for file in tmp_path.glob("*.json"):
+        os.utime(file, (0, datetime(2026, 12, 7, 12).timestamp()))
+
+    run(tmp_path, FakeApi(), plan(ads(40)))
+
+    assert (tmp_path / "finished").read_text() == "2026-12-07\n"
 
 
 def test_a_month_with_no_car_at_all_is_not_finished(tmp_path: Path) -> None:

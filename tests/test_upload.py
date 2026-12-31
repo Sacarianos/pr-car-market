@@ -55,7 +55,7 @@ def owner(server: str) -> Generator[str]:
     roles = "drop role if exists website; drop role if exists uploader;"
     run(server, "create database cars")
     address = server.replace("/postgres?", "/cars?")
-    run(address, "\n".join(file.read_text() for file in WEBSITE), "--single-transaction")
+    run(address, "\n".join(file.read_text() for file in WEBSITE))
     run(address, "alter role uploader login; alter role website login")
     yield address
     run(server, "drop database cars")
@@ -159,6 +159,23 @@ def test_older_numbers_never_replace_newer_ones(uploader: str) -> None:
         upload.upload(public_numbers(older, us_cars(), US_ON), uploader)
 
 
+def test_a_message_cut_in_the_middle_changes_nothing(
+    owner: str, uploader: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old = made_up()
+    upload.upload(old, uploader)
+    real = upload.run
+
+    def cut(address: str, sql: str) -> str:
+        before, _, _ = sql.partition("insert into model_prices")
+        return real(address, before)
+
+    monkeypatch.setattr(upload, "run", cut)
+    upload.upload(made_up(10), uploader)
+    monkeypatch.undo()
+    assert in_order(online(owner)) == in_order(old.tables)
+
+
 def test_far_fewer_ads_are_a_mistake(uploader: str) -> None:
     upload.upload(made_up(20), uploader)
     with pytest.raises(UploadError, match="only 9 ads, and the website has 20"):
@@ -193,8 +210,14 @@ def test_the_password_is_only_in_the_environment(monkeypatch: pytest.MonkeyPatch
 def test_problems_say_what_to_do(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(UploadError, match="can't read"):
         read_address(tmp_path / "nothing.url")
-    with pytest.raises(UploadError, match="doesn't look like one"):
-        run("not an address", "select 1")
+    for wrong in (
+        "not an address",
+        "postgresql://u:s3cret@ss/w@h/db",
+        "postgresql://u:s℀cret@h/db",
+    ):
+        with pytest.raises(UploadError, match="doesn't look like one") as error:
+            run(wrong, "select 1")
+        assert "s3cret" not in str(error.value) and "℀" not in str(error.value)
 
     def slow(*_: object, **__: object) -> None:
         raise subprocess.TimeoutExpired("psql", 300)
@@ -262,7 +285,7 @@ def laptop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, uploader: str) -> Pa
     month.mkdir(parents=True)
     listings = [listing(vin=f"VIN787{i}", miles=29_000 + 9_000 * i) for i in range(10)]
     (month / "answers.json").write_text(json.dumps({"data": listings}))
-    (month / "finished").touch()
+    (month / "finished").write_text("2026-12-05\n")
     (tmp_path / "address").write_text(uploader)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(cli, "ADDRESS_FILE", tmp_path / "address")
@@ -275,9 +298,9 @@ def test_nothing_private_is_uploaded(
     sent: list[str] = []
     real = upload.run
 
-    def spy(address: str, sql: str, *options: str) -> str:
+    def spy(address: str, sql: str) -> str:
         sent.append(sql)
-        return real(address, sql, *options)
+        return real(address, sql)
 
     monkeypatch.setattr(upload, "run", spy)
     assert cli.main(["upload", "--live"]) == 0
@@ -285,6 +308,8 @@ def test_nothing_private_is_uploaded(
     everything = ("\n".join(sent) + files + json.dumps(online(owner))).lower()
     assert "toyota" in everything and "ponce" in everything
     assert [mark for mark in MARKS if mark in everything] == []
+    assert online(owner)["market"][0]["us_on"] == "2026-12-05"
+    assert cli.LAST_UPLOAD.exists()  # From now on, each update uploads too.
 
 
 def test_without_live_it_only_saves_what_it_would_send(
@@ -296,6 +321,14 @@ def test_without_live_it_only_saves_what_it_would_send(
     assert {file.stem for file in Path("data/upload").iterdir()} == set(COLUMNS)
     assert "toyota-corolla,Toyota,Corolla,car,10" in Path("data/upload/models.csv").read_text()
     assert not cli.LAST_UPLOAD.exists()
+
+
+def test_us_prices_without_their_date_are_an_error(
+    laptop: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    Path("data/us/2026-12/finished").write_text("")
+    assert cli.main(["upload", "--live"]) == 1
+    assert "has no date in it" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("missing", ["data/market.db", "data/us/2026-12/finished", "address"])

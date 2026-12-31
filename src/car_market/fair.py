@@ -19,6 +19,8 @@ FEWEST_SIMILAR_ADS = 8
 SIMILAR_YEARS = 1  # Two or three years covered more cars, and missed by more.
 
 NOT_USED = "not marked used"
+FLAT_YEAR = "Newer cars don't ask for more in these ads, so the year changed nothing."
+FLAT_MILES = "More miles don't ask for less in these ads, so miles changed nothing."
 
 
 class Priced(Protocol):
@@ -214,9 +216,9 @@ def adjusted(ads: Sequence[Priced], year: int, mileage: int) -> tuple[dict[int, 
     a_year, a_mile = _effects([(car[1], car[2], car[3]) for car in cars])
     remarks: list[str] = []
     if not a_year and len({car[1] for car in cars}) > 1:
-        remarks.append("Newer cars don't ask for more in these ads, so the year changed nothing.")
+        remarks.append(FLAT_YEAR)
     if not a_mile:
-        remarks.append("More miles don't ask for less in these ads, so miles changed nothing.")
+        remarks.append(FLAT_MILES)
     prices = {
         ad_id: round(exp(price + a_year * (year - its_year) + a_mile * (mileage - its_miles)))
         for ad_id, its_year, its_miles, price in cars
