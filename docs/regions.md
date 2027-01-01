@@ -14,7 +14,7 @@ is `src/car_market/regions.py`, and the towns of each region are in `src/car_mar
 4. The region gets the middle difference of its ads.
 5. The margin says how far chance alone could move that difference. It counts sellers, not ads: 200
    ads from one dealer are one opinion about prices, not 200. The code picks as many sellers as the
-   region has, at random and with repeats, 2,000 times, each with all of its ads. The margin holds
+   region has, at random and with repeats, 20,000 times, each with all of its ads. The margin holds
    99% of the middle differences that come out.
 
 Beside it goes the middle price of every used ad of the region, which does mix different cars.
@@ -28,6 +28,9 @@ Beside it goes the middle price of every used ad of the region, which does mix d
 
 The margin is a 99% one. With 6 regions looked at each time, a 95% margin would call one different
 by chance about one time in four. Under 2%, a $20,000 car changes by less than $400.
+
+One thing changed after the first result: the picks went from 2,000 to 20,000, because Sur, right at
+the edge of the rule, came out "more" or "same" by luck. The rule itself didn't change.
 
 ## Limits
 

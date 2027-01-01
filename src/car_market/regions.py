@@ -17,7 +17,7 @@ from car_market.towns import REGION_OF, REGIONS, town_of
 LEAST_DIFFERENCE = 2.0  # In percent.
 FEWEST_SELLERS = 30
 SURE = 0.99  # Of the margin. High, because 6 regions are looked at each time.
-PICKS = 2000
+PICKS = 20_000  # With 2,000, a region at the edge of the rule changed sides by luck.
 
 COUNTS_AS = {"more", "less", "same"}
 
