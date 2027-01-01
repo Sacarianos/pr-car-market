@@ -5,7 +5,7 @@ import re
 import unicodedata
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import date, datetime
 from itertools import pairwise
 from statistics import median
@@ -24,6 +24,7 @@ from car_market.fair import (
     why_not,
 )
 from car_market.market import PriceRange, is_dealer, price_range, used_with_price
+from car_market.regions import COUNTS_AS, compare_regions
 from car_market.towns import REGION_OF, REGIONS, town_of
 from car_market.trims import WITH_ANOTHER_SPORT, is_sport
 from car_market.us_gap import Gap, Pair, UsAd, compare, local_name, pairs
@@ -53,6 +54,10 @@ COLUMNS: dict[str, tuple[str, ...]] = {
         *("example_year", "example_version", "example_miles"),  # 16
         *("example_here", "example_us", "example_here_ads", "example_us_ads"),  # 17, 18
     ),
+    "region_results": (
+        *("region", "ads_on", "ads", "middle"),  # 22
+        *("difference", "margin_low", "margin_high", "counts_as"),  # 22
+    ),
 }
 Row = dict[str, Any]
 
@@ -66,7 +71,9 @@ FARTHEST_EXAMPLE = 0.05  # From the gap of its model, so it never tells another 
 
 NAME = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ0-9 .,&/()+'!-]{1,60}")
 MOST_DIGITS = 6  # A phone has 7 or more.
-NO_GAP_REASONS = {"few_matches", "versions_unknown"}
+WORDS = {"no_gap_reason": {"few_matches", "versions_unknown"}, "counts_as": COUNTS_AS}
+PERCENTS = {"difference", "margin_low", "margin_high"}  # With a decimal.
+MOST_PERCENT = 1_000  # The website has no room for more.
 
 MAKES = {"Mercedes Benz": "Mercedes-Benz", "LandRover": "Land Rover", "RAM": "Ram"}
 MODELS = {("Tesla", "Modelo Y"): "Model Y"}
@@ -137,6 +144,10 @@ def public_numbers(ads: Sequence[CleanAd], us: list[UsAd], us_on: date) -> Numbe
             "model_years": [year for year, _ in years],
             "model_prices": [price for _, prices in years for price in prices],
             "versus_us": versus,
+            "region_results": [
+                {"region": region.region, "ads_on": _day(ads)} | asdict(region)
+                for region in compare_regions([model.ads for model in models], ads)
+            ],
         },
         left_out + not_shown,
     )
@@ -443,6 +454,10 @@ def check(numbers: Numbers) -> None:
         for one, other in pairwise(sorted(row["slug"] for row in numbers.tables[table])):
             if one == other:
                 raise PublicDataError(f"{table} has the address {one} twice")
+    for row in numbers.tables["region_results"]:
+        low, middle, high = row["margin_low"], row["difference"], row["margin_high"]
+        if middle is not None and not -100 <= low <= middle <= high < MOST_PERCENT:
+            raise PublicDataError(f"{row['region']} has a margin that can't be right")
     reach = {
         (row["slug"], row["year"]): (row["fewest_miles"], row["most_miles"])
         for row in numbers.tables["model_years"]
@@ -457,13 +472,13 @@ def check(numbers: Numbers) -> None:
 
 
 def _check_value(table: str, column: str, value: object) -> None:
-    if value is None or type(value) is int:
+    if value is None or type(value) is int or (type(value) is float and column in PERCENTS):
         return
     if not isinstance(value, str):
         raise PublicDataError(f"{table}.{column} is not a number or a name")
     if column in {"ads_on", "us_on"}:
         date.fromisoformat(value)
-    elif column == "no_gap_reason" and value in NO_GAP_REASONS:
+    elif value in WORDS.get(column, ()):
         return
     elif not _can_be_public(value):
         # Without the text: it goes to a log and a popup.

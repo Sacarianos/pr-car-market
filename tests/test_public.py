@@ -9,7 +9,7 @@ import pytest
 from test_clean import database
 from us_fakes import local
 
-from car_market.clean import CleanAd, clean_ads
+from car_market.clean import CleanAd, Reason, clean_ads
 from car_market.public import (
     COLUMNS,
     Numbers,
@@ -72,6 +72,50 @@ def test_every_town_is_in_one_region_and_parts_of_a_town_count_for_it() -> None:
     )
     assert "Orlando" not in found
     assert "2 ads have no town of Puerto Rico, so no town counts them" in numbers.left_out
+
+
+def test_every_region_has_its_result_of_the_day() -> None:
+    ads = [
+        replace(ad, town="Ponce", dealer_id=ad.ad_id)
+        for n in range(4)
+        for ad in cars(10, start=100 * n + 1)
+    ]
+    found = {row["region"]: row for row in tables(ads)["region_results"]}
+    assert set(found) == set(REGIONS)
+    assert found["Sur"] | {"margin_low": 0, "margin_high": 0, "difference": 0} == {
+        "region": "Sur",
+        "ads_on": "2026-12-28",
+        "ads": 40,
+        "middle": 24_500,
+        "difference": 0,
+        "margin_low": 0,
+        "margin_high": 0,
+        "counts_as": "same",
+    }
+    assert found["Este"]["ads"] == 0 and found["Este"]["difference"] is None
+
+
+@pytest.mark.parametrize(
+    "left_out",
+    [{"reasons": (Reason.REPEAT,)}, {"reasons": (Reason.NOT_A_CAR,)}, {"condition": "Nuevo"}],
+    ids=["repeat", "not a car", "new"],
+)
+def test_an_ad_left_out_can_show_that_two_owners_are_one(left_out: dict[str, Any]) -> None:
+    """30 owners are just enough for a number, and 29 aren't."""
+    owners = [
+        replace(ad, town="Ponce", dealer_id=0, phones=f'["{ad.ad_id}"]')
+        for n in range(3)
+        for ad in cars(10, start=100 * n + 1)
+    ]
+    other = replace(local(ad_id=900, price=90_000, dealer_id=0, **left_out), town="Ponce")
+
+    def sur(phones: str) -> Row:
+        rows = tables([*owners, replace(other, phones=phones)])["region_results"]
+        return next(row for row in rows if row["region"] == "Sur")
+
+    apart, together = sur('["1", "900"]'), sur('["1", "2"]')
+    assert (apart["ads"], apart["middle"], apart["counts_as"]) == (30, 24_500, "same")
+    assert (together["ads"], together["middle"], together["counts_as"]) == (30, None, None)
 
 
 def test_models_have_the_name_people_know() -> None:
@@ -357,6 +401,7 @@ def changed(table: str, **values: object) -> Numbers:
         ("models", {"model": "Llama al\nJosé"}, "has a text that isn't a name"),
         ("models", {"model": "dealer@example.com"}, "has a text that isn't a name"),
         ("towns", {"ads": 1.5}, "is not a number or a name"),
+        ("region_results", {"counts_as": "más 787-555-0101"}, "has a text that isn't a name"),
         ("model_prices", {"miles": 10_000}, "its ads don't reach them"),
         ("model_prices", {"miles": 150_000}, "its ads don't reach them"),
     ],
@@ -366,6 +411,14 @@ def test_nothing_outside_of_the_list_passes_the_last_look(
 ) -> None:
     with pytest.raises(PublicDataError, match=why):
         check(changed(table, **values))
+
+
+@pytest.mark.parametrize("margin", [(-1.0, 2.0, 1.0), (2.0, 1.0, 3.0), (-50.0, 2.0, 1000.0)])
+def test_a_margin_the_website_would_refuse_does_not_pass(margin: tuple[float, ...]) -> None:
+    """A saved day goes with every upload, so a bad one would stop them all."""
+    ends = dict(zip(("margin_low", "difference", "margin_high"), margin, strict=True))
+    with pytest.raises(PublicDataError, match="a margin that can't be right"):
+        check(changed("region_results", **ends))
 
 
 def test_a_table_outside_of_the_list_does_not_pass() -> None:

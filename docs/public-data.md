@@ -106,11 +106,13 @@ An ad leaves the website when it is gone, or when nobody checked it for 10 days.
 - A model whose name isn't a plain name, or an ad with an impossible year, is left out.
 - An example car (line 16) needs 8 ads on both sides, and a gap within 5 points of its model's.
   Otherwise there is none.
+- **Regions** (line 22): how they are compared, and when one counts as more or less, is in
+  `docs/regions.md`. The number of ads is of the ones that could be compared.
 - When two models of the site get the same address, the one the site added first keeps it and the
   other is left out.
 - The log of each upload names everything that was left out.
 
-Lines 22 to 24 wait for the issues that work them out, and group G for its own.
+Lines 23 and 24 wait for the issues that work them out, and group G for its own.
 
 ## Never leaves the laptop
 
