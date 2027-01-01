@@ -104,17 +104,20 @@ def test_a_small_difference_is_about_the_same_however_sure_it_is() -> None:
     assert found["Sur"].counts_as == "same"
 
 
+@pytest.mark.parametrize(("asked", "side"), [(22_000, "more"), (18_000, "less")])
 @pytest.mark.parametrize("seller", [{}, {"dealer_id": 0}], ids=["dealers", "owners"])
-def test_one_seller_with_many_ads_is_one_opinion(seller: dict[str, int]) -> None:
-    """Most of Ponce's ads ask 10% more. It matters if that is 90 sellers or only one."""
+def test_one_seller_with_many_ads_is_one_opinion(
+    seller: dict[str, int], asked: int, side: str
+) -> None:
+    """Most of Ponce's ads ask another price. It matters if that is 90 sellers or only one."""
     usual = ads("San Juan", 400, 1000, **seller), ads("Ponce", 68, 2000, **seller)
-    many = ads("Ponce", 90, 3000, price=22_000, **seller)
+    many = ads("Ponce", 90, 3000, price=asked, **seller)
     one = [
         replace(ad, dealer_id=7) if seller == {} else replace(ad, phones='["", "1"]') for ad in many
     ]
     apart, together = regions(*usual, many)["Sur"], regions(*usual, one)["Sur"]
     assert (apart.difference, apart.ads) == (together.difference, together.ads)
-    assert apart.counts_as == "more"
+    assert apart.counts_as == side
     low, _, high = shown(together)
     assert low < 0 < high and together.counts_as == "same"
 
@@ -138,6 +141,7 @@ def test_dealers_are_compared_with_dealers() -> None:
         ads("San Juan", 40, 2000, price=17_000, dealer_id=0),
         ads("Ponce", 60, 3000, price=17_000, dealer_id=0),
     )
+    assert found["Sur"].difference == pytest.approx(0, abs=0.5)
     assert found["Sur"].counts_as == "same"
 
 
@@ -160,6 +164,7 @@ def test_only_ads_that_can_be_compared_count() -> None:
         *ads("Ponce", 1, 2003, car=YARIS),  # No similar ads.
         *ads("Ponce", 1, 2004, mileage=400_000),  # Far past the miles of its similar ads.
         *ads("Ponce", 1, 2005, year=2015),
+        *ads("Ponce", 1, 2008, year=2022),  # No similar ad is as old.
         *ads("Orlando", 1, 2006),
         *ads(None, 1, 2007),
     ]

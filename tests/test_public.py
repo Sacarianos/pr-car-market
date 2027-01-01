@@ -390,6 +390,14 @@ def test_nothing_outside_of_the_list_passes_the_last_look(
         check(changed(table, **values))
 
 
+@pytest.mark.parametrize("margin", [(-1.0, 2.0, 1.0), (2.0, 1.0, 3.0), (-50.0, 2.0, 1000.0)])
+def test_a_margin_the_website_would_refuse_does_not_pass(margin: tuple[float, ...]) -> None:
+    """A saved day goes with every upload, so a bad one would stop them all."""
+    ends = dict(zip(("margin_low", "difference", "margin_high"), margin, strict=True))
+    with pytest.raises(PublicDataError, match="a margin that can't be right"):
+        check(changed("region_results", **ends))
+
+
 def test_a_table_outside_of_the_list_does_not_pass() -> None:
     numbers = public_numbers(cars(9), us_cars(), US_ON)
     with pytest.raises(PublicDataError, match="not the approved tables"):

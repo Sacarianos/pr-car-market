@@ -38,7 +38,9 @@ US_PRICES = Path("data/us")
 OLD_ADS = 2000  # The most older ads a recheck saves.
 LAST_UPDATE = Path("data/last_update.txt")  # The day the last whole one started.
 LAST_TRY = Path("data/last_try.txt")  # When the last one started, whole or not.
-TO_UPLOAD = Path("data/upload")  # What an upload sends, one table a file, to look at.
+# The newest numbers, one table a file, to look at. An upload sends them, and for the regions every
+# day of REGION_DAYS.
+TO_UPLOAD = Path("data/upload")
 REGION_DAYS = Path("data/regions")  # The result of each day, one file each.
 # The day of the last upload. Without it an update uploads nothing, so the first one is by hand.
 LAST_UPLOAD = Path("data/last_upload.txt")
@@ -273,7 +275,7 @@ def upload_by_hand(db: Path, folder: Path, live: bool) -> int:
 
 def upload_numbers(db: Path, folder: Path, log: Callable[[str], None]) -> None:
     numbers = work_out(db, folder)
-    save_numbers(numbers, log)
+    save_numbers(numbers, log)  # To look at, also when the website refuses them.
     address = read_address(ADDRESS_FILE)
     # Before the day of the regions is saved, because a saved day is never changed.
     check_it_fits(numbers, address)

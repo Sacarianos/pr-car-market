@@ -73,6 +73,7 @@ NAME = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ0-9 .,&/()+'!-]{1,60}")
 MOST_DIGITS = 6  # A phone has 7 or more.
 WORDS = {"no_gap_reason": {"few_matches", "versions_unknown"}, "counts_as": COUNTS_AS}
 PERCENTS = {"difference", "margin_low", "margin_high"}  # With a decimal.
+MOST_PERCENT = 1_000  # The website has no room for more.
 
 MAKES = {"Mercedes Benz": "Mercedes-Benz", "LandRover": "Land Rover", "RAM": "Ram"}
 MODELS = {("Tesla", "Modelo Y"): "Model Y"}
@@ -453,6 +454,10 @@ def check(numbers: Numbers) -> None:
         for one, other in pairwise(sorted(row["slug"] for row in numbers.tables[table])):
             if one == other:
                 raise PublicDataError(f"{table} has the address {one} twice")
+    for row in numbers.tables["region_results"]:
+        low, middle, high = row["margin_low"], row["difference"], row["margin_high"]
+        if middle is not None and not -100 <= low <= middle <= high < MOST_PERCENT:
+            raise PublicDataError(f"{row['region']} has a margin that can't be right")
     reach = {
         (row["slug"], row["year"]): (row["fewest_miles"], row["most_miles"])
         for row in numbers.tables["model_years"]

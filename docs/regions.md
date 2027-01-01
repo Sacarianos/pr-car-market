@@ -50,6 +50,6 @@ the prices of the similar ads as exact, so it was too narrow. With the first one
 
 ## What is saved
 
-Each update saves its result in `data/regions/`, one file for each day, once the website accepts its
-numbers. A saved day is never changed. The website gets every saved day, so one that failed on the
+Each update saves its result in `data/regions/`, one file for each day, after the website's checks
+pass and before it is sent. A saved day is never changed. The website gets every saved day, so one that failed on the
 way goes with the next.
