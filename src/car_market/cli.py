@@ -3,12 +3,13 @@
 import argparse
 import csv
 import gzip
+import json
 import sqlite3
 import sys
 import time
 import traceback
 from collections.abc import Callable, Sequence
-from dataclasses import asdict, fields
+from dataclasses import asdict, fields, replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -16,7 +17,7 @@ from car_market import __version__, daily, history
 from car_market.ad_page import Ad, AdPageError, parse_ad
 from car_market.clean import clean_ads, summary
 from car_market.crawl import SECONDS_BETWEEN_REQUESTS, crawl, one_at_a_time
-from car_market.public import COLUMNS, Numbers, PublicDataError, public_numbers
+from car_market.public import COLUMNS, Numbers, PublicDataError, Row, public_numbers
 from car_market.recheck import RecheckResult, recheck
 from car_market.store import StoreError, find_pages, load_folder
 from car_market.upload import ADDRESS_FILE, UploadError, read_address, upload
@@ -38,6 +39,7 @@ OLD_ADS = 2000  # The most older ads a recheck saves.
 LAST_UPDATE = Path("data/last_update.txt")  # The day the last whole one started.
 LAST_TRY = Path("data/last_try.txt")  # When the last one started, whole or not.
 TO_UPLOAD = Path("data/upload")  # What an upload sends, one table a file, to look at.
+REGION_DAYS = Path("data/regions")  # The result of each day, one file each.
 # The day of the last upload. Without it an update uploads nothing, so the first one is by hand.
 LAST_UPLOAD = Path("data/last_upload.txt")
 DAYS_BETWEEN_UPDATES = 3  # About twice a week.
@@ -271,6 +273,10 @@ def upload_by_hand(db: Path, folder: Path, live: bool) -> int:
 
 def upload_numbers(db: Path, folder: Path, log: Callable[[str], None]) -> None:
     numbers = work_out(db, folder)
+    numbers = replace(
+        numbers,
+        tables=numbers.tables | {"region_results": keep_regions(numbers.tables["region_results"])},
+    )
     save_numbers(numbers, log)
     upload(numbers, read_address(ADDRESS_FILE))
     LAST_UPLOAD.write_text(f"{datetime.now().date()}\n")
@@ -288,6 +294,18 @@ def work_out(db: Path, folder: Path) -> Numbers:
     except ValueError:
         raise PublicDataError(f"{marker} has no date in it: run us-prices --live again") from None
     return public_numbers(clean_ads(db), read_saved(months[-1]).ads, saved_on)
+
+
+def keep_regions(today: list[Row]) -> list[Row]:
+    """Save today's result, and give back every day's. The first one of a day stays as it is."""
+    REGION_DAYS.mkdir(parents=True, exist_ok=True)
+    file = REGION_DAYS / f"{today[0]['ads_on']}.json"
+    if not file.exists():
+        half = file.with_suffix(".part")  # So a run that stops here leaves no broken day.
+        half.write_text(json.dumps(today, ensure_ascii=False, indent=1) + "\n")
+        half.rename(file)
+    days = sorted(REGION_DAYS.glob("*.json"))
+    return [row for day in days for row in json.loads(day.read_text())]
 
 
 def save_numbers(numbers: Numbers, log: Callable[[str], None]) -> None:

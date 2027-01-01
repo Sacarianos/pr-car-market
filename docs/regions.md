@@ -13,7 +13,9 @@ is `src/car_market/regions.py`, and the towns of each region are in `src/car_mar
 3. The ad's difference is how far it is, in percent, from the middle price of its similar ads.
 4. The region gets the middle difference of its ads.
 5. The margin says how far chance alone could move that difference. It counts sellers, not ads: 200
-   ads from one dealer are one opinion about prices, not 200.
+   ads from one dealer are one opinion about prices, not 200. The code picks as many sellers as the
+   region has, at random and with repeats, 2,000 times, each with all of its ads. The margin holds
+   99% of the middle differences that come out.
 
 Beside it goes the middle price of every used ad of the region, which does mix different cars.
 

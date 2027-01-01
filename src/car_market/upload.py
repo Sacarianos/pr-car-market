@@ -18,6 +18,7 @@ LOWEST_SHARE = 0.9  # Of the ads online now. Ads are never deleted, so fewer mea
 # the months that other uploads saved for it.
 KEYS = {"regions": "region", "towns": "town", "models": "slug"}
 REPLACED = ("market", "model_prices", "versus_us", "model_years")
+KEPT = ("region_results",)  # One result a day. A day that is online never changes.
 
 # What the website's database expects. A generated column fills itself, and "only_one" too.
 FORMAT = """
@@ -143,6 +144,7 @@ def _script(numbers: Numbers) -> str:
             f"delete from {table} where {KEYS[table]} not in (select {KEYS[table]} from {kept});"
         )
     steps += [_insert(table, numbers.tables[table]) + ";" for table in reversed(REPLACED)]
+    steps += [_insert(table, numbers.tables[table]) + " on conflict do nothing;" for table in KEPT]
     steps.append("commit;")
     return "\n".join(steps)
 

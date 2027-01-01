@@ -16,6 +16,7 @@ from us_fakes import listing
 
 from car_market import cli, upload
 from car_market.public import COLUMNS, Numbers, public_numbers
+from car_market.towns import REGIONS
 from car_market.upload import UploadError, read_address, run
 
 WEBSITE = sorted((Path(__file__).parent / "website").glob("*.sql"))
@@ -109,11 +110,23 @@ def test_an_upload_keeps_what_other_uploads_saved(owner: str, uploader: str) -> 
         uploader,
         "insert into month_results (slug, month, ads) values ('toyota-corolla', '2026-12-1', 9)",
     )
-    run(
-        uploader, "insert into region_results (region, ads_on, ads) values ('Sur', '2026-12-29', 3)"
-    )
     upload.upload(made_up(10), uploader)
-    assert run(owner, "select count(*) from month_results, region_results") == "1"
+    assert run(owner, "select count(*) from month_results") == "1"
+
+
+def test_a_day_of_the_regions_that_is_online_never_changes(owner: str, uploader: str) -> None:
+    sur = "select ads_on, ads from region_results where region = 'Sur' order by ads_on"
+
+    def upload_a_day(day: str, ads: int) -> None:
+        numbers = made_up()
+        row = {"region": "Sur", "ads_on": day, "ads": ads}
+        rows = [dict.fromkeys(COLUMNS["region_results"]) | row]
+        upload.upload(replace(numbers, tables=numbers.tables | {"region_results": rows}), uploader)
+
+    upload_a_day("2026-12-28", 5)
+    upload_a_day("2026-12-28", 6)
+    upload_a_day("2027-01-01", 7)
+    assert run(owner, sur).splitlines() == ["2026-12-28|5", "2027-01-01|7"]
 
 
 def test_a_failed_upload_leaves_the_old_numbers(owner: str, uploader: str) -> None:
@@ -146,7 +159,7 @@ def test_the_upload_and_the_website_agree_on_the_tables(uploader: str) -> None:
     """`make website` checks that this copy of the tables is the website's."""
     found = json.loads(run(uploader, upload.FORMAT))
     # The website has these too, for numbers that other issues bring.
-    later = {"region_results", "month_results", "safety", "deals"}
+    later = {"month_results", "safety", "deals"}
     assert {name: set(columns) for name, columns in found.items() if name not in later} == {
         name: set(columns) for name, columns in COLUMNS.items()
     }
@@ -341,3 +354,28 @@ def test_an_upload_that_cannot_start_says_why(
     assert cli.main(["upload", "--live"]) == 1
     assert "nothing uploaded: no " in capsys.readouterr().err
     assert not cli.LAST_UPLOAD.exists()
+
+
+def test_each_day_of_the_regions_is_saved_once_and_all_of_them_are_sent(
+    laptop: Path, owner: str
+) -> None:
+    """A day that failed to upload goes with the next one."""
+    assert cli.main(["upload", "--live"]) == 0
+    (today,) = Path("data/regions").iterdir()
+    rows = json.loads(today.read_text())
+    assert [row["region"] for row in rows] == list(REGIONS)
+    # Of 10: one has no town, and no other ad reaches the miles of the first and the last.
+    assert sum(row["ads"] for row in rows) == 7
+
+    earlier = [row | {"ads_on": "2026-01-05", "ads": 1} for row in rows]
+    (today.parent / "2026-01-05.json").write_text(json.dumps(earlier))
+    today.write_text(json.dumps([row | {"ads": 2} for row in rows]))
+    assert cli.main(["upload", "--live"]) == 0
+    assert {row["ads"] for row in json.loads(today.read_text())} == {2}  # Not worked out again.
+    online_days = run(owner, "select ads_on, sum(ads) from region_results group by 1 order by 1")
+    assert online_days.splitlines() == ["2026-01-05|6", f"{today.stem}|7"]
+
+
+def test_without_live_no_day_of_the_regions_is_saved(laptop: Path) -> None:
+    assert cli.main(["upload"]) == 1
+    assert not Path("data/regions").exists()
