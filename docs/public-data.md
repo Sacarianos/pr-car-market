@@ -11,12 +11,11 @@ The cars in the examples are made up. "Page" is where the website uses it.
 
 ## Before the first upload
 
-- [ ] The owner read the terms of ClasificadosOnline. Its automatic reply in December 2026 allowed
-      collecting the data for **non-commercial use only**, so the site can't sell anything, show ads,
-      or charge.
-- [ ] The owner looked at the numbers that `car-market upload` saves in `data/upload/`.
-
-The first upload is the owner's to start. No agent runs it before both boxes are checked.
+- [x] The owner decided about the terms of ClasificadosOnline: go ahead, December 31, 2026. Its
+      automatic reply that month allowed collecting the data for **non-commercial use only**, so the
+      site can't sell anything, show ads, or charge.
+- [x] The owner saw the prices of the 12 most listed cars, asked for more usual miles, saw them again
+      corrected, and said to go on, December 31, 2026.
 
 ## A. The whole market
 
