@@ -347,8 +347,7 @@ def test_the_us_comparison_with_its_example() -> None:
         "us_ads": 10,
         "versions": ["LE"],
         "no_gap_reason": None,
-        "two_wheel_gap": None,
-        "four_wheel_gap": None,
+        "no_drive_ads": None,
         "example_year": 2023,
         "example_version": "LE",
         "example_miles": 50_000,
@@ -359,26 +358,37 @@ def test_the_us_comparison_with_its_example() -> None:
     }
 
 
+AWD = "Toyota Corolla LE AWD"
+
+
 @pytest.mark.parametrize(
-    ("four_wheel_price", "expected"),
-    [(25_000, (20, -4)), (21_000, (20, 14)), (20_850, (20, 15))],
+    ("silent", "stated", "four_wheel_price", "expected"),
+    [
+        (9, 0, 25_000, 9),  # 20% more against 2WD, and 4% less against 4WD.
+        (9, 0, 20_850, 9),  # 20% and 15%
+        (9, 0, 20_700, None),  # 20% and 16%
+        (0, 9, 25_000, None),
+        (9, 9, 25_000, 9),
+        (9, 10, 25_000, None),  # Most ads say it.
+        (7, 1, 25_000, None),  # Fewer than 8 ads can't prove it.
+    ],
 )
-def test_a_model_says_how_much_its_drive_matters(
-    four_wheel_price: int, expected: tuple[int, int]
+def test_a_model_says_how_many_ads_are_silent_about_a_drive_that_matters(
+    silent: int, stated: int, four_wheel_price: int, expected: int | None
 ) -> None:
-    found = tables(cars(9, price=24_000), us_by_drive(four_wheel_price))["versus_us"]
-    assert [(row["two_wheel_gap"], row["four_wheel_gap"]) for row in found] == [expected]
+    ads = cars(silent, price=24_000) + cars(stated, start=50, price=24_100, title=AWD)
+    (row,) = tables(ads, us_by_drive(four_wheel_price))["versus_us"]
+    assert row["gap"] is not None
+    assert row["no_drive_ads"] == expected
 
 
-def test_a_drive_that_hardly_matters_or_that_every_ad_says_is_not_sent() -> None:
-    nothing = (None, None)
-    for ads, four_wheel_price in [
-        (cars(9, price=24_000), 20_700),  # 20% and 16%
-        (cars(9, price=24_000, title="Toyota Corolla LE AWD"), 25_000),
-    ]:
-        (row,) = tables(ads, us_by_drive(four_wheel_price))["versus_us"]
-        assert row["gap"] is not None
-        assert (row["two_wheel_gap"], row["four_wheel_gap"]) == nothing
+def test_a_drive_that_the_us_ads_cant_prove_is_not_sent() -> None:
+    """Once, the number for 2WD came only from the ads that said AWD."""
+    ads = cars(9, price=24_000) + cars(8, start=50, price=40_000, title=AWD)
+    only_four = [ad for ad in us_by_drive(25_000) if ad.four_wheel]
+    (row,) = tables(ads, only_four)["versus_us"]
+    assert row["gap"] is not None
+    assert row["no_drive_ads"] is None
 
 
 def test_a_model_without_a_comparison_says_why() -> None:

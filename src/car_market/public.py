@@ -51,7 +51,7 @@ COLUMNS: dict[str, tuple[str, ...]] = {
     "model_prices": ("slug", "year", "miles", "low", "middle", "high", "similar_ads"),  # 11
     "versus_us": (
         *("slug", "gap", "here_ads", "us_ads", "versions", "no_gap_reason"),  # 15, 18 to 20
-        *("two_wheel_gap", "four_wheel_gap"),  # 20
+        "no_drive_ads",  # 20
         *("example_year", "example_version", "example_miles"),  # 16
         *("example_here", "example_us", "example_here_ads", "example_us_ads"),  # 17, 18
     ),
@@ -69,7 +69,7 @@ ROUND_TO = 100  # Dollars. Closer than that would look surer than it is.
 LOT_STEPS = 12
 EXAMPLE_MILES = 5_000  # An example has a round number of miles.
 FARTHEST_EXAMPLE = 0.05  # From the gap of its model, so it never tells another story.
-UNSURE = 5  # Points between the gap with 2WD and the one with 4WD. With less, neither goes up.
+DRIVE_MATTERS = 5  # Points between the gap with 2WD and the one with 4WD.
 
 NAME = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ0-9 .,&/()+'!-]{1,60}")
 MOST_DIGITS = 6  # A phone has 7 or more.
@@ -384,8 +384,8 @@ def _compared(
                 "here_ads": gap.local_ads,
                 "us_ads": gap.us_ads,
                 "versions": list(gap.versions),
+                "no_drive_ads": _no_drive(gap),
             }
-            | _by_drive(gap)
             | _example(gap, matched[name])
         )
     for left in report.left_out:
@@ -400,10 +400,12 @@ def _compared(
     return rows, left_out
 
 
-def _by_drive(gap: Gap) -> Row:
-    """The gap if the ads that don't say their drive were 2WD, and 4WD, when that matters."""
-    two, four = (round(one * 100) for one in gap.by_drive or (0, 0))
-    return {"two_wheel_gap": two, "four_wheel_gap": four} if abs(two - four) >= UNSURE else {}
+def _no_drive(gap: Gap) -> int | None:
+    """How many ads don't say 2WD or 4WD, when they are half or more and it matters."""
+    if gap.by_drive is None or 2 * gap.no_drive_ads < gap.local_ads:
+        return None
+    two, four = gap.by_drive
+    return gap.no_drive_ads if round(100 * abs(two - four)) >= DRIVE_MATTERS else None
 
 
 def _example(gap: Gap, group: list[Pair]) -> Row:

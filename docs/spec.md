@@ -229,8 +229,9 @@ US ads searched without a version. Against that mix the gap moved by more than 5
 **Limits**
 - Only ads that state a version count. Against a mix of US versions, the ads that state none ask
   about 3 points less in the middle model, so they may be cheaper versions or cheaper cars.
-- Most ads don't say 2WD or 4WD, and US ads of a model are often mostly one. `us-gap` shows the gap
-  both ways. For Tacoma, Santa Fe, Palisade, Rogue and F-150 it moves 5 to 16 points.
+- Most ads don't say 2WD or 4WD, and US ads of a model are often mostly one. `us-gap` shows the
+  gap of the ads that don't say it both ways, when at least 8 of them can be compared with both. For
+  Tacoma, F-150, GLC, HR-V and RAV4 it moves 5 to 12 points.
 - Engines, cab and bed size, packages, color, title history, and accidents are not matched. Sellers
   here often write no more than the version.
 - 20 to 40 US ads stand for a model, version, and range of years, sorted by when Auto.dev last
