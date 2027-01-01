@@ -38,7 +38,14 @@ COLUMNS: dict[str, tuple[str, ...]] = {
     "model_years": (
         *("slug", "year", "ads", "low", "high", "lot_under", "lot_over", "lot"),  # 6 to 8
         *("dealer_ads", "dealer_price", "owner_ads", "owner_price"),  # 9, 10
-        *("similar_ads", "fewest_miles", "most_miles", "miles_drop", "year_drop"),  # 12 to 14
+        *(
+            "similar_ads",
+            "fewest_miles",
+            "most_miles",
+            "usual_miles",
+            "miles_drop",
+            "year_drop",
+        ),  # 12 to 14
     ),
     "model_prices": ("slug", "year", "miles", "low", "middle", "high", "similar_ads"),  # 11
     "versus_us": (
@@ -294,13 +301,22 @@ def _by_miles(similar: list[CleanAd], year: int) -> dict[int, PriceRange]:
 def _drops(similar: list[CleanAd], year: int, prices: dict[int, PriceRange]) -> Row:
     """How far the ads reach, and what the price loses with miles and with a year. A drop is
     missing when the ads can't show one, and never $0 for that."""
-    row: Row = dict.fromkeys(("fewest_miles", "most_miles", "miles_drop", "year_drop"))
+    row: Row = dict.fromkeys(
+        ("fewest_miles", "most_miles", "usual_miles", "miles_drop", "year_drop")
+    )
     if not prices:
         return row
     every = [_miles(ad) for ad in similar]
     usual = round(median(every))
     _, flat = adjusted(similar, year, usual)
-    row |= {"fewest_miles": min(every), "most_miles": max(every)}
+    of_year = [_miles(ad) for ad in similar if ad.year == year]
+    typical = median(of_year if len(of_year) >= FEWEST_SIMILAR_ADS else every)
+    fewest, most = min(every), max(every)
+    row |= {
+        "fewest_miles": fewest,
+        "most_miles": most,
+        "usual_miles": min(max(1_000 * round(typical / 1_000), fewest), most),
+    }
     if len(prices) > 1 and FLAT_MILES not in flat:
         first, *_, last = (_middle(price) for price in prices.values())
         row["miles_drop"] = first - last or None  # Under $100 rounds to nothing.

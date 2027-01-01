@@ -11,12 +11,11 @@ The cars in the examples are made up. "Page" is where the website uses it.
 
 ## Before the first upload
 
-- [ ] The owner read the terms of ClasificadosOnline. Its automatic reply in December 2026 allowed
-      collecting the data for **non-commercial use only**, so the site can't sell anything, show ads,
-      or charge.
-- [ ] The owner looked at the numbers that `car-market upload` saves in `data/upload/`.
-
-The first upload is the owner's to start. No agent runs it before both boxes are checked.
+- [x] The owner decided about the terms of ClasificadosOnline: go ahead, December 31, 2026. Its
+      automatic reply that month allowed collecting the data for **non-commercial use only**, so the
+      site can't sell anything, show ads, or charge.
+- [x] The owner saw the prices of the 12 most listed cars, asked for more usual miles, saw them again
+      corrected, and said to go on, December 31, 2026.
 
 ## A. The whole market
 
@@ -45,7 +44,7 @@ A price needs 8 ads or more. With fewer, only the number of ads goes up.
 | 9 | Middle price and number of ads, from dealers | $21,200, 40 ads | Home |
 | 10 | The same, from owners | $18,700, 24 ads | Home |
 | 11 | Middle price and middle half at each 10,000 miles | 50,000 miles: $20,900, from $19,500 to $22,300 | Car, Check a price, Budget |
-| 12 | Number of similar ads, and their fewest and most miles | 138 ads, 8,000 to 145,100 miles | Car |
+| 12 | Number of similar ads, their fewest and most miles, and the usual miles of that year | 138 ads, 8,000 to 145,100 miles, usually 51,000 | Car |
 | 13 | How much the price drops with miles | $8,800 less from 10,000 to 140,000 | Car |
 | 14 | How much the price drops each year | $1,700 a year | Car, Budget |
 
@@ -95,7 +94,8 @@ An ad leaves the website when it is gone, or when nobody checked it for 10 days.
 
 ## How the upload treats the odd cases
 
-- Prices are rounded to $100.
+- Prices are rounded to $100, and the usual miles to 1,000.
+- The usual miles are the middle ones of that year's ads. With fewer than 8, of its similar ads.
 - "Used ads" are the ones marked used, without repeats. An ad that is gone still counts, as in the
   rest of the analysis.
 - **Ford Bronco:** the site mixes it with the Bronco Sport, and most of the plain Bronco's ads don't
