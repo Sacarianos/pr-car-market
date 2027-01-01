@@ -146,7 +146,7 @@ def public_numbers(ads: Sequence[CleanAd], us: list[UsAd], us_on: date) -> Numbe
             "versus_us": versus,
             "region_results": [
                 {"region": region.region, "ads_on": _day(ads)} | asdict(region)
-                for region in compare_regions([model.ads for model in models], used)
+                for region in compare_regions([model.ads for model in models], ads)
             ],
         },
         left_out + not_shown,

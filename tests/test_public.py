@@ -9,7 +9,7 @@ import pytest
 from test_clean import database
 from us_fakes import local
 
-from car_market.clean import CleanAd, clean_ads
+from car_market.clean import CleanAd, Reason, clean_ads
 from car_market.public import (
     COLUMNS,
     Numbers,
@@ -93,6 +93,29 @@ def test_every_region_has_its_result_of_the_day() -> None:
         "counts_as": "same",
     }
     assert found["Este"]["ads"] == 0 and found["Este"]["difference"] is None
+
+
+@pytest.mark.parametrize(
+    "left_out",
+    [{"reasons": (Reason.REPEAT,)}, {"reasons": (Reason.NOT_A_CAR,)}, {"condition": "Nuevo"}],
+    ids=["repeat", "not a car", "new"],
+)
+def test_an_ad_left_out_can_show_that_two_owners_are_one(left_out: dict[str, Any]) -> None:
+    """30 owners are just enough for a number, and 29 aren't."""
+    owners = [
+        replace(ad, town="Ponce", dealer_id=0, phones=f'["{ad.ad_id}"]')
+        for n in range(3)
+        for ad in cars(10, start=100 * n + 1)
+    ]
+    other = replace(local(ad_id=900, price=90_000, dealer_id=0, **left_out), town="Ponce")
+
+    def sur(phones: str) -> Row:
+        rows = tables([*owners, replace(other, phones=phones)])["region_results"]
+        return next(row for row in rows if row["region"] == "Sur")
+
+    apart, together = sur('["1", "900"]'), sur('["1", "2"]')
+    assert (apart["ads"], apart["middle"], apart["counts_as"]) == (30, 24_500, "same")
+    assert (together["ads"], together["middle"], together["counts_as"]) == (30, None, None)
 
 
 def test_models_have_the_name_people_know() -> None:

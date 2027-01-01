@@ -47,14 +47,15 @@ class Region:
     counts_as: str | None
 
 
-def compare_regions(models: Iterable[Sequence[CleanAd]], used: Sequence[CleanAd]) -> list[Region]:
-    """The ads of each model, and every used ad for the plain middle prices."""
-    owners = _owners(used)
+def compare_regions(models: Iterable[Sequence[CleanAd]], saved: Sequence[CleanAd]) -> list[Region]:
+    """The used ads of each model, and every saved ad: for the plain middle prices, and because even
+    an ad left out can show that two phones have one owner."""
+    owners = _owners(saved)
     cars = [[(ad, _seller(ad, owners)) for ad in ads if why_not(ad) is None] for ads in models]
     found = _by_region(cars)
     without = [_by_region(cars, left_out) for left_out in _parts(cars)]
     prices: defaultdict[str, list[int]] = defaultdict(list)
-    for ad in used_with_price(used):
+    for ad in used_with_price(saved):
         if (region := _region(ad)) and ad.price is not None:
             prices[region].append(ad.price)
     return [
