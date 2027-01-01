@@ -14,10 +14,10 @@ is `src/car_market/regions.py`, and the towns of each region are in `src/car_mar
 4. The region gets the middle difference of its ads.
 5. The margin says how far chance alone could move that difference. It counts sellers, not ads: 200
    ads from one dealer are one opinion about prices, not 200. Owners' ads that share a phone, even
-   through another ad, are from one seller. All the sellers of the island are
-   split at random in 10 parts, and everything is worked out again without each part, so the prices
-   of the similar ads move too. That is done with 10 splits. How much the difference moves gives a
-   99% margin (a grouped jackknife).
+   through another ad, are from one seller. All the sellers of the island are split at random in 10
+   parts, and everything is worked out again without each part, so the prices of the similar ads
+   move too. That is done with 10 splits. How much the difference moves gives a 99% margin (a
+   grouped jackknife).
 
 On 600 made-up islands where every region asks the same, the truth was inside the margin 99.0% of
 the time or more.
