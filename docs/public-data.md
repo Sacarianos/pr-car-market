@@ -60,7 +60,7 @@ these results.
 | 17 | Its middle price from dealers here and in the US | $21,500 and $16,800 | Home, Car |
 | 18 | Number of ads on each side | 33 and 96 | Home, Car |
 | 19 | The versions that were compared | SE, LE | Here vs. US |
-| 20 | Why a model has no score | Only 5 ads with a clear version | Here vs. US |
+| 20 | Why a model has no score, or isn't sure: the gap if the ads that don't say it were 2WD, and if they were 4WD | Only 5 ads with a clear version. 20% more if 2WD, 8% if 4WD | Here vs. US |
 | 21 | Date of the US prices | December 1, 2026 | Same pages |
 
 ## E. Each region, and over time
@@ -106,6 +106,9 @@ An ad leaves the website when it is gone, or when nobody checked it for 10 days.
 - A model whose name isn't a plain name, or an ad with an impossible year, is left out.
 - An example car (line 16) needs 8 ads on both sides, and a gap within 5 points of its model's.
   Otherwise there is none.
+- **2WD or 4WD** (line 20): many ads don't say it. Both numbers go up only when they are 5 points or
+  more apart. They can both be over, or both under, the gap of line 15: that one compares those ads
+  with every US ad of the version, and each of these with only one kind.
 - **Regions** (line 22): how they are compared, and when one counts as more or less, is in
   `docs/regions.md`. The number of ads is of the ones that could be compared.
 - When two models of the site get the same address, the one the site added first keeps it and the

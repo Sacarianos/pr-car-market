@@ -48,6 +48,17 @@ def us_cars(count: int = 10, model: str = "Corolla", trim: str = "LE", price: in
     ]
 
 
+def us_by_drive(four_wheel_price: int) -> list[UsAd]:
+    """Ten that are 2WD for $20,000, and ten that are 4WD."""
+    return [
+        *(replace(ad, four_wheel=False) for ad in us_cars()),
+        *(
+            replace(ad, ad_id=ad.ad_id + 50, four_wheel=True)
+            for ad in us_cars(price=four_wheel_price)
+        ),
+    ]
+
+
 def tables(ads: list[CleanAd], us: list[UsAd] | None = None) -> dict[str, list[Row]]:
     return public_numbers(ads, us or us_cars(), US_ON).tables
 
@@ -336,6 +347,8 @@ def test_the_us_comparison_with_its_example() -> None:
         "us_ads": 10,
         "versions": ["LE"],
         "no_gap_reason": None,
+        "two_wheel_gap": None,
+        "four_wheel_gap": None,
         "example_year": 2023,
         "example_version": "LE",
         "example_miles": 50_000,
@@ -344,6 +357,28 @@ def test_the_us_comparison_with_its_example() -> None:
         "example_here_ads": 9,
         "example_us_ads": 10,
     }
+
+
+@pytest.mark.parametrize(
+    ("four_wheel_price", "expected"),
+    [(25_000, (20, -4)), (21_000, (20, 14)), (20_850, (20, 15))],
+)
+def test_a_model_says_how_much_its_drive_matters(
+    four_wheel_price: int, expected: tuple[int, int]
+) -> None:
+    found = tables(cars(9, price=24_000), us_by_drive(four_wheel_price))["versus_us"]
+    assert [(row["two_wheel_gap"], row["four_wheel_gap"]) for row in found] == [expected]
+
+
+def test_a_drive_that_hardly_matters_or_that_every_ad_says_is_not_sent() -> None:
+    nothing = (None, None)
+    for ads, four_wheel_price in [
+        (cars(9, price=24_000), 20_700),  # 20% and 16%
+        (cars(9, price=24_000, title="Toyota Corolla LE AWD"), 25_000),
+    ]:
+        (row,) = tables(ads, us_by_drive(four_wheel_price))["versus_us"]
+        assert row["gap"] is not None
+        assert (row["two_wheel_gap"], row["four_wheel_gap"]) == nothing
 
 
 def test_a_model_without_a_comparison_says_why() -> None:
