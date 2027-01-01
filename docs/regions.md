@@ -13,9 +13,13 @@ is `src/car_market/regions.py`, and the towns of each region are in `src/car_mar
 3. The ad's difference is how far it is, in percent, from the middle price of its similar ads.
 4. The region gets the middle difference of its ads.
 5. The margin says how far chance alone could move that difference. It counts sellers, not ads: 200
-   ads from one dealer are one opinion about prices, not 200. The code picks as many sellers as the
-   region has, at random and with repeats, 20,000 times, each with all of its ads. The margin holds
-   99% of the middle differences that come out.
+   ads from one dealer are one opinion about prices, not 200. All the sellers of the island are
+   split at random in 10 parts, and everything is worked out again without each part, so the prices
+   of the similar ads move too. That is done with 10 splits. How much the difference moves gives a
+   99% margin (a grouped jackknife).
+
+On 600 made-up islands where every region asks the same, the truth was inside the margin 99.0% of
+the time or more.
 
 Beside it goes the middle price of every used ad of the region, which does mix different cars.
 
@@ -29,8 +33,9 @@ Beside it goes the middle price of every used ad of the region, which does mix d
 The margin is a 99% one. With 6 regions looked at each time, a 95% margin would call one different
 by chance about one time in four. Under 2%, a $20,000 car changes by less than $400.
 
-One thing changed after the first result: the picks went from 2,000 to 20,000, because Sur, right at
-the edge of the rule, came out "more" or "same" by luck. The rule itself didn't change.
+The rule hasn't changed since. The margin has, after the first result: a review found that it took
+the prices of the similar ads as exact, so it was too narrow. With the first one, Sur was barely
+"more expensive".
 
 ## Limits
 
@@ -45,6 +50,6 @@ the edge of the rule, came out "more" or "same" by luck. The rule itself didn't 
 
 ## What is saved
 
-Each update that reaches the website saves its result in `data/regions/`, one file for each day. A
-saved day is never changed. The website gets every saved day, so one that failed to upload goes with
-the next.
+Each update saves its result in `data/regions/`, one file for each day, once the website accepts its
+numbers. A saved day is never changed. The website gets every saved day, so one that failed on the
+way goes with the next.

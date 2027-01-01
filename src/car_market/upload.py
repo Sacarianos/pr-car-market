@@ -37,13 +37,18 @@ class UploadError(Exception):
 
 
 def upload(numbers: Numbers, address: str) -> None:
+    check_it_fits(numbers, address)
+    run(address, _script(numbers))
+
+
+def check_it_fits(numbers: Numbers, address: str) -> None:
+    """Stop here when the website should keep what it has. Nothing is sent yet."""
     try:
         check(numbers)
     except PublicDataError as error:
         raise UploadError(str(error)) from error
     _check_format(address)
     _check_newer(numbers, address)
-    run(address, _script(numbers))
 
 
 def read_address(file: Path) -> str:

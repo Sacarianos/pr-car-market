@@ -20,7 +20,7 @@ from car_market.crawl import SECONDS_BETWEEN_REQUESTS, crawl, one_at_a_time
 from car_market.public import COLUMNS, Numbers, PublicDataError, Row, public_numbers
 from car_market.recheck import RecheckResult, recheck
 from car_market.store import StoreError, find_pages, load_folder
-from car_market.upload import ADDRESS_FILE, UploadError, read_address, upload
+from car_market.upload import ADDRESS_FILE, UploadError, check_it_fits, read_address, upload
 from car_market.us_download import (
     FINISHED,
     MOST_CALLS,
@@ -273,12 +273,12 @@ def upload_by_hand(db: Path, folder: Path, live: bool) -> int:
 
 def upload_numbers(db: Path, folder: Path, log: Callable[[str], None]) -> None:
     numbers = work_out(db, folder)
-    numbers = replace(
-        numbers,
-        tables=numbers.tables | {"region_results": keep_regions(numbers.tables["region_results"])},
-    )
     save_numbers(numbers, log)
-    upload(numbers, read_address(ADDRESS_FILE))
+    address = read_address(ADDRESS_FILE)
+    # Before the day of the regions is saved, because a saved day is never changed.
+    check_it_fits(numbers, address)
+    regions = keep_regions(numbers.tables["region_results"])
+    upload(replace(numbers, tables=numbers.tables | {"region_results": regions}), address)
     LAST_UPLOAD.write_text(f"{datetime.now().date()}\n")
 
 

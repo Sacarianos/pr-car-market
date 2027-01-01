@@ -213,7 +213,7 @@ def adjusted(ads: Sequence[Priced], year: int, mileage: int) -> tuple[dict[int, 
         for ad in ads
         if ad.price is not None and ad.mileage is not None
     ]
-    a_year, a_mile = _effects([(car[1], car[2], car[3]) for car in cars])
+    a_year, a_mile = effects([(car[1], car[2], car[3]) for car in cars])
     remarks: list[str] = []
     if not a_year and len({car[1] for car in cars}) > 1:
         remarks.append(FLAT_YEAR)
@@ -226,7 +226,7 @@ def adjusted(ads: Sequence[Priced], year: int, mileage: int) -> tuple[dict[int, 
     return prices, remarks
 
 
-def _effects(cars: list[tuple[int, int, float]]) -> tuple[float, float]:
+def effects(cars: list[tuple[int, int, float]]) -> tuple[float, float]:
     """What one more year and one more mile add to the logarithm of the price, by least squares.
     Newer never costs less and more miles never cost more: when a few ads say so, it is chance."""
     middle_year, middle_miles, middle_price = (

@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from dataclasses import replace
+from random import Random
 from typing import Any
 
 import pytest
@@ -16,10 +17,11 @@ YARIS = (49, 5, "Toyota", "Yaris")
 def ads(town: str | None, count: int, start: int, price: float = 20_000, **ad: Any):
     """Dealers of their own, each with one car. The prices go up to 3% over and under `price`."""
     made: list[CleanAd] = []
+    random = Random(start)
     for n in range(count):
         one: dict[str, Any] = {
             "mileage": 30_000 + 1_000 * (n % 20),
-            "price": round(price * (0.97 + 0.01 * (n % 7))),
+            "price": round(price * random.uniform(0.97, 1.03)),
             "dealer_id": start + n,
         }
         made.append(replace(local(ad_id=start + n, **(one | ad)), town=town))
@@ -50,7 +52,8 @@ def test_the_same_price_everywhere_is_about_the_same() -> None:
     found = regions(ads("San Juan", 120, 1000), ads("Ponce", 40, 2000))
     assert set(found) == {"Metro", "Norte", "Oeste", "Sur", "Este", "Centro"}
     sur = found["Sur"]
-    assert (sur.ads, sur.counts_as, sur.middle) == (40, "same", 20_000)
+    assert (sur.ads, sur.counts_as) == (40, "same")
+    assert price(sur) == pytest.approx(20_000, abs=200)
     assert sur.difference == pytest.approx(0, abs=0.5)
 
 
@@ -75,7 +78,7 @@ def test_newer_and_pricier_cars_do_not_make_a_region_expensive() -> None:
         ads("San Juan", 40, 2000),
         ads("Ponce", 60, 3000),
     )
-    assert found["Sur"].middle == 20_000 and price(found["Metro"]) < 13_000
+    assert price(found["Sur"]) > 19_000 and price(found["Metro"]) < 13_000
     assert found["Sur"].counts_as == found["Metro"].counts_as == "same"
 
 
@@ -114,6 +117,18 @@ def test_one_seller_with_many_ads_is_one_opinion(seller: dict[str, int]) -> None
     assert apart.counts_as == "more"
     low, _, high = shown(together)
     assert low < 0 < high and together.counts_as == "same"
+
+
+def test_the_prices_it_is_compared_with_can_be_luck_too() -> None:
+    """Ponce has 90 sellers that agree. The others are many sellers, or 6 that don't."""
+    ponce = ads("Ponce", 90, 2000, price=21_000)
+    levels = [18_600, 19_000, 19_600, 20_400, 21_600, 22_000]
+    many = [ads("San Juan", 60, 3000 + 100 * n, price=price) for n, price in enumerate(levels)]
+    few = [[replace(ad, dealer_id=n + 1) for ad in group] for n, group in enumerate(many)]
+    sure, unsure = regions(ponce, *many)["Sur"], regions(ponce, *few)["Sur"]
+    assert sure.difference == unsure.difference
+    (low, _, high), (lower, _, higher) = shown(sure), shown(unsure)
+    assert higher - lower > 2 * (high - low)
 
 
 def test_dealers_are_compared_with_dealers() -> None:

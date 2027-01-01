@@ -296,7 +296,8 @@ Everything is in `src/car_market/`.
 | Find the trim, like LE or Limited | `trims.py` |
 | Counts, middle prices, fair price | `market.py`, `fair.py` |
 | Compare with the US | `us_download.py`, `us_versions.py`, `us_gap.py` |
-| Send the numbers to the website | `public.py`, `towns.py`, `upload.py` |
+| Compare the regions | `regions.py`, `towns.py` |
+| Send the numbers to the website | `public.py`, `upload.py` |
 | The commands | `cli.py` |
 
 The tables and charts are in [notebooks/market.ipynb](notebooks/market.ipynb).

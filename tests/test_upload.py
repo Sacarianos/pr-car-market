@@ -379,3 +379,24 @@ def test_each_day_of_the_regions_is_saved_once_and_all_of_them_are_sent(
 def test_without_live_no_day_of_the_regions_is_saved(laptop: Path) -> None:
     assert cli.main(["upload"]) == 1
     assert not Path("data/regions").exists()
+
+
+def test_a_refused_upload_does_not_decide_the_day_of_the_regions(laptop: Path, owner: str) -> None:
+    """The website refuses far fewer ads. Saved, that day would go online with the next upload."""
+    run(owner, "insert into market (ads, ads_on) values (1000, '2026-01-01')")
+    assert cli.main(["upload", "--live"]) == 1
+    assert not Path("data/regions").exists()
+
+
+def test_a_day_that_could_not_be_sent_stays_for_the_next_upload(
+    laptop: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_internet(address: str, sql: str) -> str:
+        if sql.startswith("begin"):
+            raise UploadError("connection lost")
+        return real(address, sql)
+
+    real = upload.run
+    monkeypatch.setattr(upload, "run", no_internet)
+    assert cli.main(["upload", "--live"]) == 1
+    assert len(list(Path("data/regions").iterdir())) == 1
