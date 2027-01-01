@@ -1,9 +1,10 @@
 """If the same car asks more in one region than on the whole island. The method, its limits, and the
 rule for "more" and "less" are in `docs/regions.md`."""
 
+import json
 from bisect import bisect_left
 from collections import defaultdict
-from collections.abc import Container, Iterable, Sequence
+from collections.abc import Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from math import exp, log, sqrt
 from random import Random
@@ -17,7 +18,10 @@ from car_market.towns import REGION_OF, REGIONS, town_of
 # Chosen before seeing any result. Change them only with a reason that isn't the result.
 LEAST_DIFFERENCE = 2.0  # In percent.
 FEWEST_SELLERS = 30
-SURE = 2.756  # A 99% margin with 30 sellers. High, because 6 regions are looked at each time.
+# The margin was always a 99% one, high because 6 regions are looked at each time. How it is worked
+# out came after the first result: a review found that margin too narrow, because it took the prices
+# of the similar ads as exact.
+SURE = 2.756  # For 99% with 30 sellers.
 PARTS = 10
 SPLITS = 10
 
@@ -45,7 +49,8 @@ class Region:
 
 def compare_regions(models: Iterable[Sequence[CleanAd]], used: Sequence[CleanAd]) -> list[Region]:
     """The ads of each model, and every used ad for the plain middle prices."""
-    cars = [[(ad, _seller(ad)) for ad in ads if why_not(ad) is None] for ads in models]
+    owners = _owners(used)
+    cars = [[(ad, _seller(ad, owners)) for ad in ads if why_not(ad) is None] for ads in models]
     found = _by_region(cars)
     without = [_by_region(cars, left_out) for left_out in _parts(cars)]
     prices: defaultdict[str, list[int]] = defaultdict(list)
@@ -144,10 +149,31 @@ def _region(ad: CleanAd) -> str | None:
     return REGION_OF[town] if town else None
 
 
-def _seller(ad: CleanAd) -> Seller:
-    """A dealer, the phones of an owner, or the ad alone. It stays in memory."""
+def _seller(ad: CleanAd, owners: Mapping[str, str]) -> Seller:
+    """A dealer, one phone for all the ads of an owner, or the ad alone. It stays in memory."""
     if is_dealer(ad):
         return "dealer", ad.dealer_id
-    if any(character.isdigit() for character in ad.phones):
-        return "phones", ad.phones
+    if phones := _phones(ad):
+        return "phone", owners[phones[0]]
     return "ad", ad.ad_id
+
+
+def _owners(ads: Iterable[CleanAd]) -> dict[str, str]:
+    """The lowest phone of the owner of each phone. Phones in the same ad have the same owner."""
+    lower: dict[str, str] = {}
+
+    def lowest(phone: str) -> str:
+        while lower.setdefault(phone, phone) != phone:
+            lower[phone] = lower[lower[phone]]
+            phone = lower[phone]
+        return phone
+
+    for ad in ads:
+        if not is_dealer(ad) and (phones := _phones(ad)):
+            together = {lowest(phone) for phone in phones}
+            lower.update(dict.fromkeys(together, min(together)))
+    return {phone: lowest(phone) for phone in [*lower]}
+
+
+def _phones(ad: CleanAd) -> list[str]:
+    return [phone for phone in json.loads(ad.phones) if any(map(str.isdigit, phone))]

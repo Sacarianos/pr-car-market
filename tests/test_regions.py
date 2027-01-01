@@ -1,5 +1,6 @@
 """The same car in each region, from made-up ads with known answers."""
 
+import json
 from collections import defaultdict
 from dataclasses import replace
 from random import Random
@@ -120,6 +121,39 @@ def test_one_seller_with_many_ads_is_one_opinion(
     assert apart.counts_as == side
     low, _, high = shown(together)
     assert low < 0 < high and together.counts_as == "same"
+
+
+def phones(ad: CleanAd, *listed: str) -> CleanAd:
+    return replace(ad, dealer_id=0, phones=json.dumps(listed))
+
+
+@pytest.mark.parametrize("step", [1, -1], ids=["in order", "backwards"])
+def test_an_owner_whose_ads_share_phones_is_one_seller(step: int) -> None:
+    """Each ad shares a phone with the next one only, so the first and the last share none."""
+    usual = ads("San Juan", 400, 1000, dealer_id=0), ads("Ponce", 68, 2000, dealer_id=0)
+    many = ads("Ponce", 90, 3000, price=22_000, dealer_id=0)
+    chain = [phones(ad, str(500 + n), str(501 + n)) for n, ad in enumerate(many)][::step]
+    same = [phones(ad, "500") for ad in many][::step]
+    chained, alike = regions(*usual, chain)["Sur"], regions(*usual, same)["Sur"]
+    low, _, high = shown(chained)
+    assert low < 0 < high and chained.counts_as == alike.counts_as == "same"
+    assert regions(ads("San Juan", 90, 1000, dealer_id=0), chain)["Sur"].difference is None
+
+
+def test_an_ad_of_another_model_can_show_that_two_owners_are_one() -> None:
+    island = ads("San Juan", 90, 1000, dealer_id=0)
+    ponce = [
+        phones(ad, str(500 + n))
+        for n, ad in enumerate(ads("Ponce", FEWEST_SELLERS, 2000, dealer_id=0))
+    ]
+    yaris = ads("San Juan", 1, 3000, car=YARIS)[0]
+    assert regions(island, ponce, [phones(yaris, "500", "900")])["Sur"].difference is not None
+    assert regions(island, ponce, [phones(yaris, "501", "500")])["Sur"].difference is None
+
+
+def test_dealers_that_share_a_phone_are_still_different_dealers() -> None:
+    ponce = [replace(ad, phones='["500"]') for ad in ads("Ponce", FEWEST_SELLERS, 2000)]
+    assert regions(ads("San Juan", 90, 1000), ponce)["Sur"].difference is not None
 
 
 def test_the_prices_it_is_compared_with_can_be_luck_too() -> None:

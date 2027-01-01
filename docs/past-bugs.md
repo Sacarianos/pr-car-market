@@ -101,3 +101,5 @@ These cost real time in an earlier data pipeline and apply here too.
   ignored. Carry "can't tell" to the end as missing. PR #53.
 - One odd model name or year would have stopped every upload. Leave out the odd one, name it, and send
   the rest. PR #53.
+- An owner whose ads listed different phones counted as several sellers, so a margin could come out too
+  narrow. Link ads that share any phone before you count sellers. Issue #48.
