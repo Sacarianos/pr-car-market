@@ -1,4 +1,5 @@
--- The middle miles of the ads of each year. The page of a car starts there.
+-- The middle miles of that year's ads. With fewer than 8, of its similar ads. The page of a car
+-- starts there.
 alter table model_years
   add column usual_miles integer check (usual_miles between fewest_miles and most_miles),
   drop constraint both_miles,
