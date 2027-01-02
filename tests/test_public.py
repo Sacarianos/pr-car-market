@@ -391,6 +391,20 @@ def test_a_drive_that_the_us_ads_cant_prove_is_not_sent() -> None:
     assert row["no_drive_ads"] is None
 
 
+def test_different_ads_never_prove_that_the_drive_matters() -> None:
+    """Every LE in the US is 2WD and every SE is 4WD, so no ad can be compared with both."""
+    ads = cars(9, price=24_000) + cars(9, start=50, price=24_100, title="Toyota Corolla SE")
+    us = [
+        *(replace(ad, four_wheel=False) for ad in us_cars()),
+        *(
+            replace(ad, ad_id=ad.ad_id + 50, four_wheel=True)
+            for ad in us_cars(trim="SE", price=30_000)
+        ),
+    ]
+    (row,) = tables(ads, us)["versus_us"]
+    assert (row["here_ads"], row["no_drive_ads"]) == (18, None)
+
+
 def test_a_model_without_a_comparison_says_why() -> None:
     few = cars(9, title="Toyota Corolla")  # No version.
     unknown = cars(30, start=100, car=X5)
