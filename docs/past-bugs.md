@@ -106,3 +106,6 @@ These cost real time in an earlier data pipeline and apply here too.
 - The gap "if they were 2WD" and "if they were 4WD" came from different ads, and sometimes from none
   that didn't say it. To see if one thing matters, change only that thing on the same ads, and count
   them. PR #57.
+- A results page with one ad listed twice, or only ads without a price, was refused, and the rest of
+  that search was skipped. Most big makes were never read whole. When a check refuses real pages, look
+  at those pages, and count places, not different ads. PR #59.

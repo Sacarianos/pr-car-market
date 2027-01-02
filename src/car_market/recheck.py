@@ -12,7 +12,13 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from car_market.crawl import Page, Visitor, check_page, save_page, saved_ids, visit_ad
-from car_market.search_page import NoAdsError, SearchPage, SearchPageError, parse_search
+from car_market.search_page import (
+    EmptySearchError,
+    NoAdsError,
+    SearchPage,
+    SearchPageError,
+    parse_search,
+)
 from car_market.store import TIME_FORMAT, PageError, page_time, read_only
 
 SEARCH_URL = (
@@ -250,7 +256,8 @@ class _Run:
         while offset < total:
             where = f"{name} {low}-{high}, page {offset // ADS_A_PAGE + 1}"
             try:
-                found = self._results(make, low, high, offset, where)
+                priced = any(price is not None for price in prices.values())
+                found = self._results(make, low, high, offset, where, priced_before=priced)
                 if found is None:
                     return set()
             except SearchPageError as error:
@@ -268,7 +275,15 @@ class _Run:
         return years
 
     def _results(
-        self, make: int, low: int, high: int, offset: int, where: str, copy: str = ""
+        self,
+        make: int,
+        low: int,
+        high: int,
+        offset: int,
+        where: str,
+        copy: str = "",
+        *,
+        priced_before: bool = False,
     ) -> SearchPage | None:
         """One page of results, or None when the run has to stop."""
         if self.searches_made == MOST_RESULTS_PAGES:
@@ -286,7 +301,7 @@ class _Run:
         if page.status != 200:
             raise SearchPageError(f"answered {page.status}")
         try:
-            found = parse_search(page.body)
+            found = parse_search(page.body, priced_before=priced_before)
         except SearchPageError:
             raise
         except Exception as error:  # A parser bug costs this page, not the whole run.
@@ -380,6 +395,9 @@ class _Run:
             return True
         # Pages of ads still open, so this is no sign of a block.
         normal = opened.total > 0 and opened.odd == 0
+        if normal and isinstance(error, EmptySearchError):
+            self.log(f"{where}: {error}, but ours are still up")
+            return True
         self._unreadable(where, error, maybe_blocked=not normal)
         return False
 

@@ -23,6 +23,7 @@ TOP, _, REST = RESULTS.partition('<tr align="center" valign="middle">')
 ROW = '<tr align="center" valign="middle">' + REST.split("<!-- end of ad -->")[0]
 BLOCKED = Page(200, b"<html>Are you a robot?</html>")
 FIRST = 10_000_010
+PRICE = re.compile(r'<span class="Tahoma14BrownNound">.*?</span>')
 
 
 def ad_body(ad_id: int, price: str = "$7,900", make: int = 49, year: int = 2016) -> bytes:
@@ -38,6 +39,7 @@ class Site:
     def __init__(self) -> None:
         self.ads: dict[int, tuple[str, int, int]] = {}
         self.unlisted: set[int] = set()
+        self.repeated: int | None = None  # Listed again, in the place of the next ad.
         self.answers: dict[str, Page | Exception | None] = {}  # By a part of the address.
         self.asked: list[str] = []
         self.popups: list[str] = []
@@ -69,10 +71,17 @@ class Site:
             if ad_make == make and low <= year <= high and ad_id not in self.unlisted
         ][: recheck.LIMIT]
         shown = found[offset : offset + recheck.ADS_A_PAGE]
+        for at, (ad_id, _) in enumerate(shown[:-1]):
+            if ad_id == self.repeated:
+                shown[at + 1] = shown[at]
         rows = "".join(
-            ROW.replace("10000001", str(ad_id)).replace("$17,995", price) for ad_id, price in shown
+            (ROW.replace("$17,995", price) if price else PRICE.sub("", ROW)).replace(
+                "10000001", str(ad_id)
+            )
+            for ad_id, price in shown
         )
-        count = f"{offset + 1} al {offset + len(shown)} de {len(found)}"
+        first = offset + 1 if found else 0
+        count = f"{first} al {offset + len(shown)} de {len(found)}"
         return Page(200, (TOP.replace("1 al 3 de 3", count) + rows + "</table>").encode())
 
     @property
@@ -332,13 +341,28 @@ def test_ads_that_are_up_but_not_listed_do_not_stop_the_run(site: Site) -> None:
     assert cli.main(["load"]) == 0
     site.ads[FIRST] = ("$7,500", 49, 2016)
     for _ in range(2):  # The second time, those ads were opened lately. Each is still a check.
-        assert run() == 1
-        assert (
-            site.popups.pop()
-            == "8 results pages could not be read. See the terminal or data/update.log"
-        )
+        assert run() == 0
+        assert site.popups == []
     small = range(FIRST + 11, FIRST + 19)
     assert site.opened == [*small, FIRST, *small]
+
+
+def test_a_search_goes_on_after_a_repeated_ad_and_a_page_without_prices(
+    site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first automatic update stopped there in 30 searches, and sent no prices."""
+    monkeypatch.setattr(recheck, "ADS_A_PAGE", 6)
+    for number in range(3, 18):
+        have(FIRST + number)
+        # The second page has no prices, and the third one has the ad that changed.
+        site.ads[FIRST + number] = ("" if 6 <= number < 12 else "$7,900", 49, 2016)
+    assert cli.main(["load"]) == 0
+    site.ads[FIRST + 17] = ("$7,500", 49, 2016)
+    site.repeated = FIRST + 1
+    assert run() == 0
+    assert [offset for *_, offset in site.searched] == [0, 6, 12]
+    assert FIRST + 17 in site.opened
+    assert site.popups == []
 
 
 def test_a_make_that_shrinks_while_it_is_read_is_still_read_whole(

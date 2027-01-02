@@ -99,7 +99,8 @@ The page has no posting date and no VIN. Trim, color, and engine appear only in 
    New copies go to `data/pages/rechecks/`, one folder a run, and results pages to
    `data/searches/`. Ads newer than the last daily run are left to it, because it starts from the
    newest saved ad. A make we have no ad from is not searched. When one make and year alone reaches
-   the limit, only that one is skipped, and the run says so. One run opens 3,000 ads and reads 3,000
+   the limit, only that one is skipped, and the run says so. A page can list the same ad twice, and
+   the last pages of a search can be all ads without a price: both are read. One run opens 3,000 ads and reads 3,000
    results pages at most.
 3. **Parse.** Saved page in, typed record out. No network. Keep values as the
    ad wrote them.
