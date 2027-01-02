@@ -37,8 +37,8 @@ The same version, year and miles, at dealers on both sides. Of the 48 models wit
 compare, 43 ask more here, one asks the same, and four ask less. The middle model asks 10% more.
 Tax and shipping are not included.
 
-Many ads don't say if a truck or SUV has 4WD, and that moves some gaps. The F-150 is somewhere from
-10% to 16% more, and the Tacoma from 6% less to 4% more.
+Many ads don't say if a truck or SUV has 4WD, and that can move some gaps. It matters the most for
+the F-150 and the Tacoma.
 
 | Used model | Ads here | Asks here |
 |---|--:|--:|

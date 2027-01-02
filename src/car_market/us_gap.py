@@ -61,8 +61,9 @@ class Gap:
     local_middle: int
     us_middle: int  # The middle of what the US asks for each of those cars.
     gap: float  # The middle of each car's own gap. 0.2 means 20% more here.
-    # The gap if every ad that doesn't say its drive were 2WD, then 4WD. None when too few US ads
-    # are one of the two.
+    no_drive_ads: int  # Matched local ads that don't say 2WD or 4WD.
+    # The gap of those ads against US ads that are 2WD, then 4WD. None when fewer than 8 of them can
+    # be compared with both.
     by_drive: tuple[float, float] | None
 
 
@@ -173,7 +174,7 @@ def compare(ads: Iterable[CleanAd], us: list[UsAd]) -> Report:
         reasons = why.get(name, Counter[str]())
         total = len(group) + reasons.total()
         if len(group) >= FEWEST_LOCAL:
-            rows.append(_row(group, _by_drive(group, us)))
+            rows.append(_row(group, us))
         elif name in listed and total >= FEWEST_LOCAL:
             reason = f"only {len(group)} ads could be matched. It takes {FEWEST_LOCAL}"
             left_out.append(LeftOut(name, total, reason, dict(reasons.most_common())))
@@ -192,27 +193,23 @@ def _gap_of(pairs_: list[Pair]) -> float:
     return median(_price(pair) / pair.us_price - 1 for pair in pairs_)
 
 
-def _by_drive(group: list[Pair], us: list[UsAd]) -> tuple[float, float] | None:
-    if all(pair.car.four_wheel is not None for pair in group):
+def _by_drive(silent: list[Pair], us: list[UsAd]) -> tuple[float, float] | None:
+    """Only the ads that can be compared both ways, so that nothing but the drive changes."""
+    kinds = [(four, [other for other in us if other.four_wheel == four]) for four in (False, True)]
+    both: list[list[Pair]] = []
+    for pair in silent:
+        found = [match(pair.ad, replace(pair.car, four_wheel=four), ads) for four, ads in kinds]
+        matched = [one for one in found if isinstance(one, Pair)]
+        if len(matched) == len(kinds):
+            both.append(matched)
+    if len(both) < FEWEST_LOCAL:
         return None
-    gaps: list[float] = []
-    for four_wheel in (False, True):
-        driven = [other for other in us if other.four_wheel == four_wheel]
-        found = [
-            pair
-            if pair.car.four_wheel is not None
-            else match(pair.ad, replace(pair.car, four_wheel=four_wheel), driven)
-            for pair in group
-        ]
-        matched = [pair for pair in found if isinstance(pair, Pair)]
-        if len(matched) < FEWEST_LOCAL:
-            return None
-        gaps.append(_gap_of(matched))
-    return gaps[0], gaps[1]
+    return _gap_of([two for two, _ in both]), _gap_of([four for _, four in both])
 
 
-def _row(group: list[Pair], by_drive: tuple[float, float] | None) -> Gap:
+def _row(group: list[Pair], us: list[UsAd]) -> Gap:
     car = group[0].car
+    silent = [pair for pair in group if pair.car.four_wheel is None]
     return Gap(
         make=car.make,
         model=car.name.removeprefix(f"{car.make} "),
@@ -222,7 +219,8 @@ def _row(group: list[Pair], by_drive: tuple[float, float] | None) -> Gap:
         local_middle=round(median(_price(pair) for pair in group)),
         us_middle=round(median(pair.us_price for pair in group)),
         gap=_gap_of(group),
-        by_drive=by_drive,
+        no_drive_ads=len(silent),
+        by_drive=_by_drive(silent, us),
     )
 
 
@@ -236,7 +234,7 @@ def table(report: Report) -> str:
         "Used cars at dealers: asking price in Puerto Rico against US dealer asking prices for "
         "the same version, year and miles.",
         "No tax and no shipping. Nobody sees what a car sold for. +20% means 20% more here.",
-        "2WD to 4WD: the gap if the ads that don't say their drive were all one, then the other.",
+        "2WD to 4WD: the gap of the ads that don't say their drive, against US ads of each kind.",
         "",
         f"{'model':28}{'here':>5}{'US':>5}{'middle here':>12}{'middle US':>11}{'gap':>6}"
         f"{'2WD to 4WD':>15}  versions (ads here)",

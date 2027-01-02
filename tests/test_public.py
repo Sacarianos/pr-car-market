@@ -48,6 +48,17 @@ def us_cars(count: int = 10, model: str = "Corolla", trim: str = "LE", price: in
     ]
 
 
+def us_by_drive(four_wheel_price: int) -> list[UsAd]:
+    """Ten that are 2WD for $20,000, and ten that are 4WD."""
+    return [
+        *(replace(ad, four_wheel=False) for ad in us_cars()),
+        *(
+            replace(ad, ad_id=ad.ad_id + 50, four_wheel=True)
+            for ad in us_cars(price=four_wheel_price)
+        ),
+    ]
+
+
 def tables(ads: list[CleanAd], us: list[UsAd] | None = None) -> dict[str, list[Row]]:
     return public_numbers(ads, us or us_cars(), US_ON).tables
 
@@ -336,6 +347,7 @@ def test_the_us_comparison_with_its_example() -> None:
         "us_ads": 10,
         "versions": ["LE"],
         "no_gap_reason": None,
+        "no_drive_ads": None,
         "example_year": 2023,
         "example_version": "LE",
         "example_miles": 50_000,
@@ -344,6 +356,53 @@ def test_the_us_comparison_with_its_example() -> None:
         "example_here_ads": 9,
         "example_us_ads": 10,
     }
+
+
+AWD = "Toyota Corolla LE AWD"
+
+
+@pytest.mark.parametrize(
+    ("silent", "stated", "four_wheel_price", "expected"),
+    [
+        (9, 0, 25_000, 9),  # 20% more against 2WD, and 4% less against 4WD.
+        (9, 0, 20_850, 9),  # 20% and 15%
+        (9, 0, 20_700, None),  # 20% and 16%
+        (0, 9, 25_000, None),
+        (9, 9, 25_000, 9),
+        (9, 10, 25_000, None),  # Most ads say it.
+        (7, 1, 25_000, None),  # Fewer than 8 ads can't prove it.
+    ],
+)
+def test_a_model_says_how_many_ads_are_silent_about_a_drive_that_matters(
+    silent: int, stated: int, four_wheel_price: int, expected: int | None
+) -> None:
+    ads = cars(silent, price=24_000) + cars(stated, start=50, price=24_100, title=AWD)
+    (row,) = tables(ads, us_by_drive(four_wheel_price))["versus_us"]
+    assert row["gap"] is not None
+    assert row["no_drive_ads"] == expected
+
+
+def test_a_drive_that_the_us_ads_cant_prove_is_not_sent() -> None:
+    """Once, the number for 2WD came only from the ads that said AWD."""
+    ads = cars(9, price=24_000) + cars(8, start=50, price=40_000, title=AWD)
+    only_four = [ad for ad in us_by_drive(25_000) if ad.four_wheel]
+    (row,) = tables(ads, only_four)["versus_us"]
+    assert row["gap"] is not None
+    assert row["no_drive_ads"] is None
+
+
+def test_different_ads_never_prove_that_the_drive_matters() -> None:
+    """Every LE in the US is 2WD and every SE is 4WD, so no ad can be compared with both."""
+    ads = cars(9, price=24_000) + cars(9, start=50, price=24_100, title="Toyota Corolla SE")
+    us = [
+        *(replace(ad, four_wheel=False) for ad in us_cars()),
+        *(
+            replace(ad, ad_id=ad.ad_id + 50, four_wheel=True)
+            for ad in us_cars(trim="SE", price=30_000)
+        ),
+    ]
+    (row,) = tables(ads, us)["versus_us"]
+    assert (row["here_ads"], row["no_drive_ads"]) == (18, None)
 
 
 def test_a_model_without_a_comparison_says_why() -> None:

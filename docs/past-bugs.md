@@ -103,3 +103,6 @@ These cost real time in an earlier data pipeline and apply here too.
   the rest. PR #53.
 - An owner whose ads listed different phones counted as several sellers, so a margin could come out too
   narrow. Link ads that share any phone before you count sellers. Issue #48.
+- The gap "if they were 2WD" and "if they were 4WD" came from different ads, and sometimes from none
+  that didn't say it. To see if one thing matters, change only that thing on the same ads, and count
+  them. PR #57.
