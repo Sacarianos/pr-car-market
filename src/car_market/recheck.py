@@ -369,8 +369,9 @@ class _Run:
         self, make: int, low: int, high: int, where: str, error: SearchPageError
     ) -> bool:
         """A first page that can't be read. If it shows no ads and every ad we have there turns
-        out to be gone, the search is just empty, and True. With none of ours there, a block would
-        look the same, so it is counted as not proven."""
+        out to be gone, the search is just empty, and True. So is one where the site counts zero ads
+        and ours open well. With none of ours there, a block would look the same, so it is counted
+        as not proven."""
         ours = {
             ad_id: ad
             for ad_id, ad in self.known.items()

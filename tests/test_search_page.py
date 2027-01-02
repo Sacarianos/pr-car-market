@@ -79,6 +79,14 @@ def test_an_ad_listed_twice_takes_two_places() -> None:
     assert parse_search(twice).prices.keys() == {10000001, 10000003}
 
 
+def test_a_page_that_repeats_many_ads_is_an_error() -> None:
+    page = without_prices(5)
+    for number in range(4):
+        page = page.replace(str(10000100 + number).encode(), b"10000104")
+    with pytest.raises(SearchPageError, match="4 of the 5 ads are repeated"):
+        parse_search(page, priced_before=True)
+
+
 def test_a_search_that_counts_zero_ads_is_empty() -> None:
     with pytest.raises(EmptySearchError):
         parse_search(TOP.replace(b"1 al 3 de 3", b"0 al 0 de 0"))

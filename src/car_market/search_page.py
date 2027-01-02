@@ -10,6 +10,7 @@ from car_market.page_text import page_text
 
 # About 1 ad in 14 has no price, so this many on one page and not one price is no accident.
 MOST_ALL_WITHOUT_PRICE = 4
+MOST_REPEATED = 3  # Ads listed again on one page. Of 1,950 real pages, 3 had two and none had more.
 
 
 class SearchPageError(ValueError):
@@ -42,7 +43,7 @@ def parse_search(html: bytes, *, priced_before: bool = False) -> SearchPage:
     prices: dict[int, int | None] = {}
     warnings: list[str] = []
     priced = 0
-    places = 0  # The site can list the same ad twice in a row.
+    places = 0  # The site can list the same ad twice on a page.
     # Only links to an ad are read, so a price in a banner or a dealer's name is never taken.
     for link in BeautifulSoup(source, "html.parser").select('a[href*="AutoNumAnuncio="]'):
         ad = re.search(r"UDTransDetail\.asp\?AutoNumAnuncio=([1-9]\d{0,11})$", str(link["href"]))
@@ -67,6 +68,8 @@ def parse_search(html: bytes, *, priced_before: bool = False) -> SearchPage:
     expected = min(last, total) - first + 1
     if places != expected:  # An ad we don't see would look removed.
         raise SearchPageError(f"{places} ads instead of {expected}")
+    if (repeated := places - len(prices)) > MOST_REPEATED:
+        raise SearchPageError(f"{repeated} of the {places} ads are repeated")
     if not priced and not priced_before and len(prices) > MOST_ALL_WITHOUT_PRICE:
         raise SearchPageError(f"none of the {len(prices)} ads has a price")
     return SearchPage(first, total, prices, tuple(warnings))

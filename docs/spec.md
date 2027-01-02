@@ -99,8 +99,10 @@ The page has no posting date and no VIN. Trim, color, and engine appear only in 
    New copies go to `data/pages/rechecks/`, one folder a run, and results pages to
    `data/searches/`. Ads newer than the last daily run are left to it, because it starts from the
    newest saved ad. A make we have no ad from is not searched. When one make and year alone reaches
-   the limit, only that one is skipped, and the run says so. A page can list the same ad twice, and
-   the last pages of a search can be all ads without a price: both are read. One run opens 3,000 ads and reads 3,000
+   the limit, only that one is skipped, and the run says so. A page can list an ad twice, and the
+   last pages of a search can be all ads without a price: both are read. An empty search says "0 al 0
+   de 0". It is believed when the ads we have there, 10 at most, open well or are removed. Without
+   that count, all of them have to be removed. With none of ours there it is not proven. One run opens 3,000 ads and reads 3,000
    results pages at most.
 3. **Parse.** Saved page in, typed record out. No network. Keep values as the
    ad wrote them.
@@ -255,10 +257,4 @@ The work and its order are in the GitHub issues under #3. Each one lists what bl
 
 ## Open questions
 
-- Do the results leave out ads without a price? About 7% of ours have none. If so, each is opened
-  once a week. The first recheck will show it.
-- What does a search with no ads look like? Until we know, the recheck opens the ads we have there,
-  10 at most, and believes the search only if they are all removed. With none of ours there it
-  counts the search as not proven. With all of ours there opened lately, it still opens one, to
-  tell an empty search from a block.
 - What counts as a good deal, and which trends to show. Decide after seeing real data.
